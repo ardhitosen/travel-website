@@ -35,8 +35,9 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  // Allow builds to proceed even if ESLint reports errors. This prevents
-  // `npm run build` from failing due to lint rules while we're iterating on fixes.
+  outputFileTracingIncludes: {
+    "/api/**/*": ["./prisma/dev.db"],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },
