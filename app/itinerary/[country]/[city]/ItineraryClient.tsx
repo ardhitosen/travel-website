@@ -1,493 +1,473 @@
-"use client"
-import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { FaArrowLeft } from "react-icons/fa";
-// using native <img> to avoid Next image optimizer for same-origin uploads
-import { useRouter } from "next/navigation";
+'use client';
 
-interface ItineraryDay {
-  day: number;
-  activities: string[];
-  title?: string;
-  description?: string;
-  imageUrl?: string;
-  date?: string;
-}
-
-interface CountryItinerary {
-  id: string;
-  name: string;
-  city: string;
-  duration: string;
-  price: string;
-  image: string;
-  description: string;
-  activities: ItineraryDay[];
-  highlights: string[];
-}
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Calendar,
+  Check,
+  ChevronDown,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Plus,
+} from 'lucide-react';
 
 interface ItineraryClientProps {
   params: { country: string; city: string };
 }
 
-const ItineraryClient = ({ params }: ItineraryClientProps) => {
-  const router = useRouter();
-  const [scrollY, setScrollY] = useState(0);
-  const cityName = params.city;
-  const countryName = params.country;
-  const [itineraryData, setItineraryData] = useState<CountryItinerary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+interface DayItem {
+  dayNumber?: number;
+  day?: number;
+  title?: string | null;
+  description?: string | null;
+  imageUrl?: string | null;
+  activities?: string[] | string;
+}
 
-  useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      if (!countryName || !cityName) { setLoading(false); return; }
+interface ItineraryDetail {
+  id: number | string;
+  slug?: string;
+  name: string;
+  city: string;
+  duration: string;
+  price: string;
+  imageUrl?: string;
+  image?: string;
+  description: string;
+  highlights?: string[] | string;
+  days?: DayItem[];
+  activities?: DayItem[];
+}
 
-      // Try to load destination then find itinerary by slug or city or id
-      // Treat params.country as destination slug. Try fetching by slug, then
-      // fall back to loading all destinations and matching by slug/name.
-      // param could be encoded by the router; decode then encode once for API
-      const tryDecode = (s: string) => {
-        try { return decodeURIComponent(s); } catch { return s; }
-      };
-      const slugParam = tryDecode(String(countryName));
-      let dest = null;
-      try {
-        const res = await fetch(`/api/destinations/${encodeURIComponent(slugParam)}`);
-        if (res.ok) dest = await res.json();
-      } catch (err) {
-        // ignore and fallback
-      }
+const WHATSAPP_NUMBER = '6281553548899';
+const MONTH_OPTIONS = [
+  'Flexible dates',
+  'December 2026',
+  'January 2027',
+  'February 2027',
+  'March – April 2027',
+  'May – June 2027',
+];
 
-      if (!dest) {
-        try {
-          const allRes = await fetch('/api/destinations');
-          if (allRes.ok) {
-            const all = await allRes.json();
-            if (Array.isArray(all)) {
-              dest = all.find((d: any) => String(d.slug || '').toLowerCase() === String(countryName).toLowerCase() || String(d.name || '').toLowerCase() === String(countryName).toLowerCase()) || null;
-            }
-          }
-        } catch (err) {
-          // ignore
-        }
-      }
+function waLink(msg: string) {
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+}
 
-      if (!dest) {
-        setError('Destination not found');
-        setItineraryData(null);
-        setLoading(false);
-        return;
-      }
-
-      const itineraries = Array.isArray(dest.itineraries) ? dest.itineraries : [];
-      // Normalize incoming param for robust matching
-      const cityParamRaw = decodeURIComponent(String(cityName || '')).trim();
-      const cityParam = cityParamRaw.toLowerCase();
-
-      // Debug: log available itineraries to assist diagnosing mismatches
-      console.debug('Available itineraries for destination:', itineraries.map((it: unknown) => {
-        const item = it as Record<string, unknown>;
-        return { id: item.id, slug: item.slug, city: item.city };
-      }));
-
-      // Match by slug (case-insensitive), numeric id, or normalized city name
-      const normalize = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-      const match = itineraries.find((it: unknown) => {
-        const item = it as Record<string, unknown>;
-        const slug = String(item.slug || '').toLowerCase();
-        const idStr = item.id !== undefined && item.id !== null ? String(item.id).toLowerCase() : '';
-        const city = String(item.city || '').toLowerCase();
-
-        if (slug && slug === cityParam) return true;
-        if (idStr && (idStr === cityParam || idStr === cityParamRaw)) return true;
-        if (!Number.isNaN(Number(cityParam)) && Number(item.id as unknown as number) === Number(cityParam)) return true;
-        if (normalize(city) === normalize(cityParam)) return true;
-        return false;
-      });
-      if (!match) {
-        setError('Itinerary not found');
-        setItineraryData(null);
-        setLoading(false);
-        return;
-      }
-
-      const days = Array.isArray(match.days) ? match.days.map((d: unknown) => {
-        const dd = d as Record<string, unknown>;
-        const dayNum = (dd.dayNumber ?? dd.day ?? 0) as number | undefined;
-        const activities = Array.isArray(dd.activities) ? (dd.activities as unknown[]).map(String) : [];
-        const title = typeof dd.title === 'string' ? dd.title : undefined;
-        const description = typeof dd.description === 'string' ? dd.description : undefined;
-        const imageUrl = typeof dd.imageUrl === 'string' ? dd.imageUrl : undefined;
-        const date = dd.date ? (typeof dd.date === 'string' ? dd.date : String(dd.date)) : undefined;
-        return { day: Number(dayNum || 0), activities, title, description, imageUrl, date };
-      }) : [];
-
-      const highlights = match.highlights && Array.isArray(match.highlights)
-        ? (match.highlights as unknown[]).map(String)
-        : (typeof match.highlights === 'string' ? match.highlights.split(',').map((s:string)=>s.trim()).filter(Boolean) : []);
-
-      setItineraryData({
-        id: match.slug || String(match.id),
-        name: match.name || match.title || match.slug || String(match.id),
-        city: match.city || match.name || match.slug || String(match.id),
-        duration: match.duration || (Array.isArray(days) ? `${days.length} days` : ''),
-        price: match.price || '$0',
-        image: match.imageUrl || match.image || '',
-        description: match.description || match.title || '',
-        activities: days,
-        highlights,
-      });
-
-      setLoading(false);
-    };
-
-    load();
-  }, [countryName, cityName]);
-
-  // Parallax scroll effect
-  useEffect(() => {
-    const handleScroll = () => {
-      setScrollY(window.scrollY);
-    };
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('scroll', handleScroll);
-      return () => window.removeEventListener('scroll', handleScroll);
+function toList(raw: string[] | string | null | undefined): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === 'string') {
+    try {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) return p.map(String).filter(Boolean);
+    } catch {
+      return raw.split(',').map((s) => s.trim()).filter(Boolean);
     }
+  }
+  return [];
+}
+
+function norm(s: string) {
+  return decodeURIComponent(s).toLowerCase().trim().replace(/\s+/g, '-');
+}
+
+export default function ItineraryClient({ params }: ItineraryClientProps) {
+  const [itinerary, setItinerary] = useState<ItineraryDetail | null>(null);
+  const [countryName, setCountryName] = useState(decodeURIComponent(params.country));
+  const [loading, setLoading] = useState(true);
+  const [travelers, setTravelers] = useState(2);
+  const [month, setMonth] = useState(MONTH_OPTIONS[0]);
+  const [monthMenuOpen, setMonthMenuOpen] = useState(false);
+  const [openDays, setOpenDays] = useState<Set<number>>(new Set([1, 2]));
+  const monthDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (monthDropdownRef.current && !monthDropdownRef.current.contains(e.target as Node)) {
+        setMonthMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMonthMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
 
-  const handleBookTrip = () => {
-    const message = `Hello, I want to book a trip to ${itineraryData.city}.`;
-  const whatsappUrl = `https://wa.me/6281553548899?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, "_blank");
-  };
+  useEffect(() => {
+    let active = true;
+    const rawCountry = decodeURIComponent(params.country || '');
+    const rawCity = decodeURIComponent(params.city || '');
+    const targetCity = norm(rawCity);
 
-  const handleBackToHome = () => {
-    router.push('/');
-  };
-  const formatDate = (v?: string) => {
-    if (!v) return '';
-    try {
-      const d = new Date(v);
-      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    } catch {
-      return String(v);
+    async function load() {
+      try {
+        let found: ItineraryDetail | null = null;
+        let resolvedCountry = rawCountry;
+
+        const destRes = await fetch(`/api/destinations/${encodeURIComponent(rawCountry)}`);
+        if (destRes.ok) {
+          const data = await destRes.json();
+          const dest = data?.destination || data;
+          if (dest?.name) resolvedCountry = dest.name;
+          const list: ItineraryDetail[] = Array.isArray(dest?.itineraries) ? dest.itineraries : [];
+          found =
+            list.find(
+              (i) =>
+                norm(i.slug || '') === targetCity ||
+                norm(i.city || '') === targetCity ||
+                norm(i.name || '') === targetCity ||
+                String(i.id) === rawCity
+            ) || null;
+        }
+
+        if (!found) {
+          const allItRes = await fetch('/api/itineraries');
+          if (allItRes.ok) {
+            const list: ItineraryDetail[] = await allItRes.json();
+            if (Array.isArray(list)) {
+              found =
+                list.find(
+                  (i) =>
+                    norm(i.slug || '') === targetCity ||
+                    norm(i.city || '') === targetCity ||
+                    norm(i.name || '') === targetCity ||
+                    String(i.id) === rawCity
+                ) || null;
+            }
+          }
+        }
+
+        if (found && (!found.days || found.days.length === 0) && found.id) {
+          const fullRes = await fetch(`/api/itineraries/${found.id}`);
+          if (fullRes.ok) {
+            const full = await fullRes.json();
+            if (full) found = { ...found, ...full };
+          }
+        }
+
+        if (!active) return;
+        setCountryName(resolvedCountry);
+        setItinerary(found);
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-  };
-  // Avoid rendering when data is not ready to prevent runtime errors
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, [params.country, params.city]);
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center p-8">
-          <p className="text-xl font-medium text-gray-700">Loading itinerary…</p>
-        </div>
-      </div>
+      <main className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        <p className="text-sm" style={{ color: 'var(--ink-muted)' }}>Loading itinerary...</p>
+      </main>
     );
   }
 
-  if (error || !itineraryData) {
+  if (!itinerary) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-        <div className="text-center p-8">
-          <p className="text-xl font-medium text-gray-700 mb-4">{error || 'Itinerary not available'}</p>
-          <button
-            onClick={handleBackToHome}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg"
+      <main className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6">
+        <img src="/img/jojo_surprised.png" alt="Jojo mascot" className="mx-auto mb-4 h-20 w-16 object-contain" />
+        <h1 className="font-display text-3xl font-bold">Itinerary not found</h1>
+        <div className="mt-6 flex justify-center gap-3">
+          <Link
+            href={`/country/${encodeURIComponent(params.country)}`}
+            className="btn-outline rounded-lg px-4 py-2.5 text-sm font-semibold"
           >
-            Back to home
-          </button>
+            Back to {countryName}
+          </Link>
         </div>
-      </div>
+      </main>
     );
   }
+
+  const cover = itinerary.imageUrl || itinerary.image || '';
+  const highlights = toList(itinerary.highlights);
+  const rawDays = Array.isArray(itinerary.days) && itinerary.days.length > 0
+    ? itinerary.days
+    : Array.isArray(itinerary.activities)
+      ? itinerary.activities
+      : [];
+  const sortedDays = [...rawDays].sort(
+    (a, b) => (a.dayNumber ?? a.day ?? 0) - (b.dayNumber ?? b.day ?? 0)
+  );
+
+  const allDayNums = sortedDays.map((d, i) => d.dayNumber ?? d.day ?? i + 1);
+  const allExpanded = allDayNums.length > 0 && allDayNums.every((n) => openDays.has(n));
+
+  function toggleDay(num: number) {
+    setOpenDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(num)) next.delete(num);
+      else next.add(num);
+      return next;
+    });
+  }
+
+  function toggleAllDays() {
+    setOpenDays(allExpanded ? new Set() : new Set(allDayNums));
+  }
+
+  const waMessage = `Hello Jalan Overseas, I'd like to book "${itinerary.name}" (${countryName}, ${itinerary.duration}) for ${travelers} ${travelers === 1 ? 'traveler' : 'travelers'} — Target month: ${month}.`;
 
   return (
-    <>
-  <div className="min-h-screen bg-gray-50 font-sans flex flex-col">
-        {/* Subtle background pattern */}
-        <div className="fixed inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute inset-0 bg-gray-50"></div>
-          <div className="absolute top-0 left-0 w-full h-full opacity-5">
-            <div className="absolute top-20 left-20 w-32 h-32 border border-gray-300 rounded-full"></div>
-            <div className="absolute top-40 right-32 w-24 h-24 border border-gray-300 rounded-full"></div>
-            <div className="absolute bottom-32 left-1/3 w-20 h-20 border border-gray-300 rounded-full"></div>
-          </div>
-        </div>
-        
-        {/* Header */}
+    <main className="min-h-screen pb-16" style={{ backgroundColor: 'var(--bg)' }}>
+      <div className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+        <Link
+          href={`/country/${encodeURIComponent(params.country)}`}
+          className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold"
+          style={{ color: 'var(--brand-blue-dark)' }}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Back to {countryName}</span>
+        </Link>
 
-        <main className="flex-1">
-          {/* Hero Banner Section */}
-          <section className="relative h-[70vh] flex items-center justify-center overflow-hidden">
-            {/* Back button - uses FaArrowLeft and handleBackToHome to satisfy linters */}
-            <button
-              aria-label="Back to home"
-              onClick={handleBackToHome}
-              className="absolute top-6 left-6 z-20 bg-white/80 hover:bg-white text-gray-800 p-2 rounded-full shadow-md"
-            >
-              <FaArrowLeft />
-            </button>
-            <div className="absolute inset-0">
-              <motion.div
-                className="absolute inset-0"
-                initial={{ opacity: 0, scale: 1.05 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 1.5, ease: "easeInOut" }}
-                style={{
-                  transform: `translateY(${scrollY * 0.5}px)`,
-                }}
-              >
-                <img
-                  src={itineraryData.image || '/file.svg'}
-                  alt={`${itineraryData.city} banner`}
-                  className="w-full h-full object-cover"
-                  loading="eager"
-                />
-                <div className="absolute inset-0 bg-black/40" />
-              </motion.div>
-            </div>
-            
-            {/* Banner Content */}
-            <div className="relative z-10 text-center max-w-4xl mx-auto px-6">
-              <motion.div
-                className="text-white"
-                initial={{ y: 50, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                transition={{ delay: 0.3, duration: 1, ease: "easeOut" }}
-              >
-                <motion.h1 
-                  className="text-4xl md:text-7xl font-bold mb-6 text-white drop-shadow-2xl leading-tight"
-                  initial={{ y: 40, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.5, duration: 1 }}
-                >
-                  {itineraryData.city}
-                </motion.h1>
-                
-                <motion.p
-                  className="text-xl md:text-2xl font-light mb-8 max-w-2xl mx-auto leading-relaxed text-white drop-shadow-lg"
-                  initial={{ y: 30, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.7, duration: 0.8 }}
-                >
-                  {itineraryData.description}
-                </motion.p>
-              </motion.div>
-            </div>
-          </section>
+        <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+          {/* Left Main Content */}
+          <div className="space-y-8 lg:col-span-8">
+            <div className="overflow-hidden rounded-2xl border bg-white" style={{ borderColor: 'var(--border)' }}>
+              {cover && (
+                <img src={cover} alt={itinerary.name} className="block aspect-[16/9] w-full object-cover" />
+              )}
+              <div className="space-y-4 p-6 sm:p-8">
+                <div className="flex flex-wrap items-center gap-4 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-4 w-4" style={{ color: 'var(--brand-orange)' }} />
+                    {itinerary.city}, {countryName}
+                  </span>
+                  <span className="tabular-nums inline-flex items-center gap-1">
+                    <Calendar className="h-4 w-4" style={{ color: 'var(--brand-blue)' }} />
+                    {itinerary.duration}
+                  </span>
+                </div>
 
-          {/* Itinerary Details Section */}
-          <section className="relative py-20 px-4 bg-white">
-            <div className="max-w-4xl mx-auto">
-              <motion.div
-                className="text-center mb-16"
-                initial={{ y: 50, opacity: 0 }}
-                whileInView={{ y: 0, opacity: 1 }}
-                transition={{ duration: 0.8 }}
-                viewport={{ once: true }}
-              >
-                <motion.h2 
-                  className="text-3xl md:text-5xl font-bold mb-6 text-gray-800"
-                  initial={{ y: 30, opacity: 0 }}
-                  whileInView={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.2, duration: 0.8 }}
-                  viewport={{ once: true }}
-                >
-                  Your {itineraryData.city} Adventure
-                </motion.h2>
-                
-                <motion.p
-                  className="text-xl md:text-2xl text-gray-600 font-light mb-12 max-w-4xl mx-auto leading-relaxed"
-                  initial={{ y: 30, opacity: 0 }}
-                  whileInView={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.4, duration: 0.8 }}
-                  viewport={{ once: true }}
-                >
-                  Discover the best of {itineraryData.city} with our carefully curated itinerary.
-                </motion.p>
-              </motion.div>
+                <h1 className="font-display section-title font-bold">{itinerary.name}</h1>
+                <p className="prose-pretty text-base" style={{ color: 'var(--ink-muted)' }}>
+                  {itinerary.description}
+                </p>
 
-              {/* Itinerary Info Cards */}
-              <motion.div
-                className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16"
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true }}
-                variants={{ 
-                  visible: { 
-                    transition: { 
-                      staggerChildren: 0.2,
-                      delayChildren: 0.3
-                    } 
-                  } 
-                }}
-              >
-                {[
-                  {
-                    icon: "🏙️",
-                    title: "City",
-                    value: itineraryData.city
-                  },
-                  {
-                    icon: "⏱️",
-                    title: "Duration",
-                    value: itineraryData.duration
-                  },
-                  {
-                    icon: "💰",
-                    title: "Price",
-                    value: itineraryData.price
-                  }
-                ].map((info, index) => (
-                  <motion.div
-                    key={index}
-                    className="bg-white rounded-3xl p-8 shadow-lg border border-gray-200 text-center hover:shadow-xl transition-all duration-500"
-                    variants={{
-                      hidden: { opacity: 0, y: 50 },
-                      visible: { opacity: 1, y: 0 }
-                    }}
-                    whileHover={{ y: -10, scale: 1.02 }}
-                  >
-                    <div className="text-6xl mb-6">{info.icon}</div>
-                    <h3 className="text-2xl font-bold text-[#3b76ad] mb-4">{info.title}</h3>
-                    <p className="text-gray-600 text-lg leading-relaxed">{info.value}</p>
-                  </motion.div>
-                ))}
-              </motion.div>
-
-              {/* Daily Itinerary */}
-              <motion.div
-                className="space-y-8"
-                initial={{ y: 50, opacity: 0 }}
-                whileInView={{ y: 0, opacity: 1 }}
-                transition={{ duration: 0.8, delay: 0.6 }}
-                viewport={{ once: true }}
-              >
-                <h3 className="text-3xl font-bold text-gray-800 text-center mb-12">Daily Itinerary</h3>
-                <div className="relative">
-                  {/* single vertical line connecting all day nodes */}
-                  <div className="hidden md:block absolute left-28 top-0 bottom-0 w-px" style={{ backgroundColor: 'rgba(59,118,173,0.12)' }} />
-
-                  <div className="space-y-10">
-                    {itineraryData.activities.map((day, idx) => (
-                      <motion.div
-                        key={day.day}
-                        className="relative md:flex md:items-start md:gap-6 md:pl-36"
-                        initial={{ y: 30, opacity: 0 }}
-                        whileInView={{ y: 0, opacity: 1 }}
-                        transition={{ delay: 0.8 + idx * 0.12, duration: 0.6 }}
-                        viewport={{ once: true }}
+                {highlights.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {highlights.map((h) => (
+                      <span
+                        key={h}
+                        className="rounded-md px-3 py-1 text-xs font-medium"
+                        style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--ink)' }}
                       >
-                        {/* dot that sits on the central line */}
-                        {/* timeline dot (desktop only) */}
-                        <div className="hidden md:block absolute md:left-24 left-8 md:top-6 top-0 w-3 h-3 rounded-full border-2 border-white z-10" style={{ backgroundColor: '#3b76ad' }} />
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
 
-                        {/* mobile header: show date pill inline above card on small screens */}
-                        <div className="md:hidden mb-3 flex items-center gap-3">
-                          <div className="w-3 h-3 rounded-full" style={{ backgroundColor: '#3b76ad' }} />
-                          <div className="text-white px-4 py-1 rounded-xl text-sm font-semibold shadow-md" style={{ backgroundColor: '#3b76ad' }}>Day {day.day}{day.date ? `: ${formatDate(day.date)}` : ''}</div>
-                        </div>
+            {/* Day-by-Day Smooth Accordion Schedule */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-2xl font-bold">Day-by-Day Schedule</h2>
+                {sortedDays.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={toggleAllDays}
+                    className="btn-outline rounded-lg px-3 py-1.5 text-xs font-semibold"
+                  >
+                    {allExpanded ? 'Collapse All' : 'Expand All'}
+                  </button>
+                )}
+              </div>
 
-                        {/* date pill (desktop) */}
-                        <div className="hidden md:block absolute md:left-0 left-0 md:top-0 top-6">
-                          <div className="text-white px-5 py-2 rounded-xl text-sm font-semibold shadow-md" style={{ backgroundColor: '#3b76ad' }}>Day {day.day}{day.date ? `: ${formatDate(day.date)}` : ''}</div>
-                        </div>
+              {sortedDays.length === 0 ? (
+                <div className="rounded-2xl border bg-white p-6 text-sm" style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}>
+                  Contact our advisors via WhatsApp for the full daily breakdown of this itinerary.
+                </div>
+              ) : (
+                <ol className="space-y-3">
+                  {sortedDays.map((day, idx) => {
+                    const num = day.dayNumber ?? day.day ?? idx + 1;
+                    const acts = toList(day.activities);
+                    const isOpen = openDays.has(num);
+                    return (
+                      <li
+                        key={num}
+                        className="overflow-hidden rounded-2xl border bg-white"
+                        style={{ borderColor: isOpen ? 'var(--brand-blue)' : 'var(--border)', transition: 'border-color 180ms var(--ease-out)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleDay(num)}
+                          aria-expanded={isOpen}
+                          className="flex w-full items-center justify-between gap-3 p-5 text-left sm:px-6"
+                        >
+                          <div className="flex items-baseline gap-3">
+                            <span
+                              className="tabular-nums shrink-0 rounded-md px-2.5 py-0.5 text-xs font-bold"
+                              style={{ backgroundColor: 'var(--brand-blue-soft)', color: 'var(--brand-blue-dark)' }}
+                            >
+                              Day {num}
+                            </span>
+                            <h3 className="text-base font-bold sm:text-lg">
+                              {day.title || `Day ${num} Exploration`}
+                            </h3>
+                          </div>
+                          <ChevronDown
+                            className={`h-5 w-5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                            style={{ color: 'var(--ink-muted)' }}
+                          />
+                        </button>
 
-                        {/* content card: stack on mobile, row on desktop */}
-                        <div className="w-full bg-white rounded-3xl p-6 border border-gray-100 shadow-sm flex flex-col md:flex-row items-start gap-6 md:ml-8">
-                          <div className="flex-1">
-                            <div className="flex items-center gap-3 mb-2">
-                              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="text-[#6b7280]">
-                                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" stroke="#6b7280" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
-                                <circle cx="12" cy="9" r="2.5" stroke="#6b7280" strokeWidth="1.2"/>
-                              </svg>
-                              <h4 className="text-2xl font-bold text-[#3b76ad] mb-0">{day.title || `Day ${day.day}`}</h4>
-                            </div>
-                            <div className="text-gray-700 mb-4 text-base leading-relaxed">
-                              {day.description ? (
-                                <p>{day.description}</p>
-                              ) : (
-                                <p>{(day.activities || []).join('. ')}</p>
+                        <div className={`accordion-grid ${isOpen ? 'is-open' : ''}`}>
+                          <div className="accordion-inner">
+                            <div className="border-t px-5 pt-3 pb-5 sm:px-6" style={{ borderColor: 'var(--border)' }}>
+                              {day.description && (
+                                <p className="prose-pretty text-sm" style={{ color: 'var(--ink-muted)' }}>
+                                  {day.description}
+                                </p>
+                              )}
+
+                              {acts.length > 0 && (
+                                <ul className="mt-3 space-y-1.5 text-sm" style={{ color: 'var(--ink-muted)' }}>
+                                  {acts.map((act) => (
+                                    <li key={act} className="flex items-start gap-2">
+                                      <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--brand-green)' }} />
+                                      <span>{act}</span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+
+                              {day.imageUrl && (
+                                <img
+                                  src={day.imageUrl}
+                                  alt={day.title || `Day ${num}`}
+                                  className="mt-4 block aspect-[16/9] w-full rounded-xl object-cover"
+                                />
                               )}
                             </div>
                           </div>
-                          {day.imageUrl && (
-                            <div className="w-full md:w-56 flex-shrink-0">
-                              <img src={day.imageUrl} alt={`Day ${day.day} image`} className="w-full h-40 object-cover rounded-lg shadow-inner mt-4 md:mt-0" />
-                            </div>
-                          )}
                         </div>
-                      </motion.div>
-                    ))}
-                  </div>
-                </div>
-              </motion.div>
-
-              {/* Highlights */}
-              {itineraryData.highlights && (
-                <motion.div
-                  className="mt-16"
-                  initial={{ y: 50, opacity: 0 }}
-                  whileInView={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.8, delay: 1.2 }}
-                  viewport={{ once: true }}
-                >
-                  <h3 className="text-3xl font-bold text-gray-800 text-center mb-8">Highlights</h3>
-                  <div className="flex flex-wrap justify-center gap-4">
-                    {itineraryData.highlights.map((highlight, i) => (
-                      <motion.div 
-                        key={i} 
-                        className="bg-blue-50 text-[#3b76ad] text-lg font-medium px-6 py-3 rounded-full border border-blue-200"
-                        initial={{ opacity: 0, scale: 0.8 }}
-                        whileInView={{ opacity: 1, scale: 1 }}
-                        transition={{ delay: 1.4 + i * 0.1 }}
-                        viewport={{ once: true }}
-                      >
-                        {highlight}
-                      </motion.div>
-                    ))}
-                  </div>
-                </motion.div>
+                      </li>
+                    );
+                  })}
+                </ol>
               )}
+            </section>
+          </div>
 
-              {/* Booking Card */}
-              <motion.div 
-                className="w-full bg-gradient-to-br from-white/80 to-blue-50/80 rounded-3xl shadow-2xl p-8 flex flex-col items-center border border-white/30 backdrop-blur-xl mt-16"
-                initial={{ y: 50, opacity: 0 }}
-                whileInView={{ y: 0, opacity: 1 }}
-                transition={{ delay: 1.6, duration: 0.8 }}
-                viewport={{ once: true }}
-              >
-                <div className="text-sm text-gray-500 mb-3 flex items-center gap-2 font-medium">
-                  <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M3 7a4 4 0 014-4h10a4 4 0 014 4v10a4 4 0 01-4 4H7a4 4 0 01-4-4V7z" />
-                  </svg>
-                  Starting from
-                </div>
-                <div className="mb-6">
-                  <span className="inline-block bg-gradient-to-r from-blue-600 to-purple-600 text-white font-extrabold text-4xl px-8 py-3 rounded-full shadow-xl tracking-wide">
-                    {itineraryData.price}
-                  </span>
-                </div>
-                <motion.button
-                  className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-bold py-4 rounded-2xl shadow-xl text-xl transition-all mt-2 backdrop-blur-sm border border-white/20"
-                  onClick={handleBookTrip}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  Book Now
-                </motion.button>
-              </motion.div>
+          {/* Right Sticky Booking Card with Origin-Aware Animated Dropdown */}
+          <aside
+            className="space-y-5 rounded-2xl p-6 text-white lg:sticky lg:top-24 lg:col-span-4"
+            style={{ backgroundColor: 'var(--surface-deep)' }}
+          >
+            <div className="flex items-center gap-3.5">
+              <img
+                src="/img/jojo_holiday.png"
+                alt="Jojo mascot"
+                className="jojo-float-alt h-14 w-11 shrink-0 rounded-lg bg-white p-1 object-contain"
+              />
+              <div>
+                <p className="text-xs text-white/70">Package Rate</p>
+                <p className="tabular-nums text-2xl font-bold text-white">
+                  {itinerary.price && itinerary.price !== '$0' ? itinerary.price : 'Custom Quote'}
+                </p>
+              </div>
             </div>
-          </section>
-        </main>
-      </div>
-    </>
-  );
-};
 
-export default ItineraryClient; 
+            <div className="space-y-4 border-y border-white/15 py-4">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-white/75">Duration</span>
+                <span className="tabular-nums font-semibold">{itinerary.duration}</span>
+              </div>
+
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-white/75">Travelers</span>
+                <div className="inline-flex items-center overflow-hidden rounded-lg border border-white/25">
+                  <button
+                    type="button"
+                    onClick={() => setTravelers((n) => Math.max(1, n - 1))}
+                    className="flex h-8 w-8 items-center justify-center hover:bg-white/10"
+                    aria-label="Decrease travelers"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="tabular-nums w-9 text-center text-sm font-semibold">{travelers}</span>
+                  <button
+                    type="button"
+                    onClick={() => setTravelers((n) => Math.min(30, n + 1))}
+                    className="flex h-8 w-8 items-center justify-center hover:bg-white/10"
+                    aria-label="Increase travelers"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Animated Origin-Aware Preferred Month Dropdown */}
+              <div ref={monthDropdownRef} className="relative">
+                <span className="mb-1.5 block text-xs text-white/75">Preferred Month</span>
+                <button
+                  type="button"
+                  onClick={() => setMonthMenuOpen((o) => !o)}
+                  aria-expanded={monthMenuOpen}
+                  className="flex w-full items-center justify-between rounded-lg border border-white/25 bg-[#123d59] px-3 py-2 text-sm text-white transition-colors hover:border-white/50"
+                >
+                  <span>{month}</span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform duration-200 ${monthMenuOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                <div
+                  className={`dropdown-panel absolute inset-x-0 top-full z-20 mt-1.5 overflow-hidden rounded-xl border bg-white py-1 shadow-lg ${
+                    monthMenuOpen ? 'is-open' : ''
+                  }`}
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  {MONTH_OPTIONS.map((opt) => {
+                    const selected = opt === month;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => {
+                          setMonth(opt);
+                          setMonthMenuOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between px-3.5 py-2 text-left text-sm transition-colors hover:bg-[#edf4f9]"
+                        style={{
+                          color: selected ? 'var(--brand-blue-dark)' : 'var(--ink)',
+                          fontWeight: selected ? 600 : 500,
+                        }}
+                      >
+                        <span>{opt}</span>
+                        {selected && <Check className="h-4 w-4" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <a
+              href={waLink(waMessage)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-accent flex w-full items-center justify-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Book This Trip via WhatsApp</span>
+            </a>
+          </aside>
+        </div>
+      </div>
+    </main>
+  );
+}

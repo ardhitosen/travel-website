@@ -1,401 +1,440 @@
-"use client"
-import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { FaWhatsapp, FaChevronRight, FaArrowLeft } from "react-icons/fa";
-// using native <img> to avoid Next image optimizer for same-origin uploads
-import { useRouter } from "next/navigation";
+'use client';
 
-interface CountryItinerary {
-  id: string;
-  name: string;
-  city: string;
-  duration: string;
-  price: string;
-  image: string;
-  description: string;
-  activities: ItineraryDay[];
-  highlights: string[];
-}
-
-interface ItineraryDay {
-  day: number;
-  activities: string[];
-}
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  Check,
+  ChevronDown,
+  MapPin,
+  MessageCircle,
+  X,
+} from 'lucide-react';
 
 interface CountryClientProps {
   params: { country: string };
 }
 
-const CountryClient = ({ params }: CountryClientProps) => {
-  const router = useRouter();
-  const [scrollY, setScrollY] = useState(0);
-  // params.country is expected to be the destination slug (URL-safe identifier)
-  const countryName = params.country;
+interface ItineraryRecord {
+  id: number | string;
+  slug?: string;
+  name: string;
+  city: string;
+  duration: string;
+  price: string;
+  imageUrl?: string;
+  image?: string;
+  description: string;
+  highlights?: string[] | string;
+  destinationId?: number;
+  days?: unknown[];
+}
 
-  const [countryData, setCountryData] = useState<{
-    name: string;
-    description?: string;
-    image?: string;
-    itineraries: CountryItinerary[];
-  } | null>(null);
+interface GalleryRecord {
+  id: number | string;
+  imageUrl: string;
+  alt?: string | null;
+}
+
+interface DestinationRecord {
+  id: number | string;
+  name: string;
+  description: string;
+  imageUrl?: string;
+  image?: string;
+  highlights?: string[] | string;
+  badge?: string | null;
+  itineraries?: ItineraryRecord[];
+  gallery?: GalleryRecord[];
+}
+
+const WHATSAPP_NUMBER = '6281553548899';
+
+function waLink(msg: string) {
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+}
+
+function toList(raw: string[] | string | null | undefined): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === 'string') {
+    try {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) return p.map(String).filter(Boolean);
+    } catch {
+      return raw.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+function normalizeSlug(s: string) {
+  return decodeURIComponent(s).toLowerCase().trim().replace(/\s+/g, '-');
+}
+
+export default function CountryClient({ params }: CountryClientProps) {
+  const [destination, setDestination] = useState<DestinationRecord | null>(null);
+  const [itineraries, setItineraries] = useState<ItineraryRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [, setError] = useState<string | null>(null);
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
+  const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
+
+  function toggleCardPreview(id: string) {
+    setExpandedCards((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   useEffect(() => {
-    const load = async () => {
-      setLoading(true);
-      setError(null);
-      if (!countryName) { setLoading(false); return; }
-      // Treat the incoming route param as the destination slug. The API supports
-      // fetching by slug (e.g. /api/destinations/:slug). Try that first; fall back
-      // to the generic list lookup if needed.
-      // param may be double-encoded by the router; decode first then encode once
-      const tryDecode = (s: string) => {
-        try { return decodeURIComponent(s); } catch { return s; }
-      };
-      const slugParam = tryDecode(String(countryName));
-      let dest = null;
-      try {
-        const res = await fetch(`/api/destinations/${encodeURIComponent(slugParam)}`);
-        if (res.ok) dest = await res.json();
-      } catch (err) {
-        // ignore and fallback
-      }
+    let active = true;
+    const rawSlug = decodeURIComponent(params.country || '');
+    const targetSlug = normalizeSlug(rawSlug);
 
-      // If the API didn't return a matching destination for the slug, try loading
-      // all destinations and matching by slug or name as a last resort.
-      if (!dest) {
-        try {
+    async function load() {
+      try {
+        let dest: DestinationRecord | null = null;
+
+        const directRes = await fetch(`/api/destinations/${encodeURIComponent(rawSlug)}`);
+        if (directRes.ok) {
+          const data = await directRes.json();
+          if (data && (data.name || data.destination?.name)) {
+            dest = data.destination || data;
+          }
+        }
+
+        if (!dest) {
           const allRes = await fetch('/api/destinations');
           if (allRes.ok) {
-            const all = await allRes.json();
-            if (Array.isArray(all)) {
-              dest = all.find((d: any) => String(d.slug || '').toLowerCase() === String(countryName).toLowerCase() || String(d.name || '').toLowerCase() === String(countryName).toLowerCase()) || null;
+            const list: DestinationRecord[] = await allRes.json();
+            if (Array.isArray(list)) {
+              dest =
+                list.find(
+                  (d) =>
+                    normalizeSlug(d.name) === targetSlug ||
+                    String(d.id) === rawSlug
+                ) || null;
             }
           }
-        } catch (err) {
-          // ignore
         }
+
+        let its: ItineraryRecord[] = Array.isArray(dest?.itineraries) ? dest!.itineraries : [];
+        if (dest && its.length === 0) {
+          const itRes = await fetch('/api/itineraries');
+          if (itRes.ok) {
+            const allIt: ItineraryRecord[] = await itRes.json();
+            if (Array.isArray(allIt)) {
+              its = allIt.filter((i) => String(i.destinationId) === String(dest!.id));
+            }
+          }
+        }
+
+        if (!active) return;
+        setDestination(dest);
+        setItineraries(its);
+      } finally {
+        if (active) setLoading(false);
       }
-
-      if (!dest) {
-        setError('Destination not found');
-        setCountryData(null);
-        setLoading(false);
-        return;
-      }
-  // debug: log fetched destination shape (helps diagnose empty itineraries)
-  console.debug('Fetched destination:', dest);
-  // helpful quick debug: how many itineraries were returned
-  console.debug('Itineraries count:', Array.isArray(dest?.itineraries) ? dest.itineraries.length : (dest && dest.itineraries ? 1 : 0));
-
-  // Ensure we treat itineraries as an array even if the API returned a single object
-  const rawItineraries = Array.isArray(dest.itineraries) ? dest.itineraries : (dest.itineraries ? [dest.itineraries] : []);
-
-      // Normalize itineraries shape to CountryItinerary[] expected by UI
-  const its = (rawItineraries || []).map((it: unknown) => {
-        const item = it as Record<string, unknown>;
-        const days = Array.isArray(item.days) ? (item.days as unknown[]).map((d: unknown) => {
-          const dd = d as Record<string, unknown>;
-          return { day: Number(dd.dayNumber ?? dd.day ?? 0), activities: Array.isArray(dd.activities) ? (dd.activities as unknown[]).map(String) : [] };
-        }) : [];
-        const highlights = item.highlights && Array.isArray(item.highlights) ? (item.highlights as unknown[]).map(String) : (typeof item.highlights === 'string' ? String(item.highlights).split(',').map((s:string)=>s.trim()).filter(Boolean) : []);
-        const duration = (item.duration as string) ? (item.duration as string) : (Array.isArray(item.days) && (item.days as unknown[]).length ? `${(item.days as unknown[]).length} days` : '');
-        const price = (item.price as string) || '$0';
-        return {
-          id: (item.slug as string) || String(item.id),
-          name: (item.name as string) || (item.title as string) || (item.slug as string) || String(item.id),
-          city: (item.city as string) || (item.name as string) || (item.slug as string) || String(item.id),
-          duration,
-          price,
-          image: (item.imageUrl as string) || (item.image as string) || '',
-          description: (item.description as string) || (item.title as string) || '',
-          activities: days,
-          highlights,
-          slug: (item.slug as string) || undefined,
-        } as CountryItinerary;
-      });
-
-      setCountryData({ name: dest.name || countryName, description: dest.description || '', image: dest.imageUrl || '', itineraries: its });
-      setLoading(false);
-    };
-    load();
-  }, [countryName]);
-
-  // Parallax scroll effect
-  useEffect(() => {
-    const handleScroll = () => {
-      setScrollY(window.scrollY);
-    };
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('scroll', handleScroll);
-      return () => window.removeEventListener('scroll', handleScroll);
     }
-  }, []);
 
-  const handleBookTrip = (itinerary: CountryItinerary) => {
-    const destName = countryData?.name || countryName;
-    const message = `Hello, I want to book a trip to ${itinerary.city} in ${destName}.`;
-    const whatsappUrl = `https://wa.me/6281553548899?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, "_blank");
-  };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [params.country]);
 
-  const handleBackToHome = () => {
-    router.push('/');
-  };
+  if (loading) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+        <p className="text-sm" style={{ color: 'var(--ink-muted)' }}>Loading destination details...</p>
+      </main>
+    );
+  }
 
+  if (!destination) {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-20 text-center sm:px-6">
+        <img src="/img/jojo_surprised.png" alt="Jojo mascot" className="mx-auto mb-4 h-20 w-16 object-contain" />
+        <h1 className="font-display text-3xl font-bold">Destination not found</h1>
+        <p className="mt-2 text-sm" style={{ color: 'var(--ink-muted)' }}>
+          We couldn&apos;t find this country in the catalog yet, or you can request a custom package directly.
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <Link href="/" className="btn-outline rounded-lg px-4 py-2.5 text-sm font-semibold">
+            Back to Home
+          </Link>
+          <a
+            href={waLink(`Hello Jalan Overseas, I'm looking for a trip to ${decodeURIComponent(params.country)}.`)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-primary rounded-lg px-4 py-2.5 text-sm font-semibold"
+          >
+            Ask on WhatsApp
+          </a>
+        </div>
+      </main>
+    );
+  }
 
-  const handleViewItinerary = (itinerary: CountryItinerary) => {
-    const idOrSlug = ((itinerary as unknown) as Record<string, unknown>).slug || itinerary.id;
-    // encode both country name and itinerary id/slug to safely handle spaces and special chars
-    router.push(`/itinerary/${encodeURIComponent(String(countryName))}/${encodeURIComponent(String(idOrSlug))}`);
-  };
+  const highlights = toList(destination.highlights);
+  const heroImg = destination.imageUrl || destination.image || '';
+  const gallery = Array.isArray(destination.gallery) ? destination.gallery : [];
 
   return (
-    <>
-  <div className="min-h-screen bg-gray-50 font-sans flex flex-col">
-        {/* Subtle background pattern */}
-        <div className="fixed inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute inset-0 bg-gray-50"></div>
-          <div className="absolute top-0 left-0 w-full h-full opacity-5">
-            <div className="absolute top-20 left-20 w-32 h-32 border border-gray-300 rounded-full"></div>
-            <div className="absolute top-40 right-32 w-24 h-24 border border-gray-300 rounded-full"></div>
-            <div className="absolute bottom-32 left-1/3 w-20 h-20 border border-gray-300 rounded-full"></div>
-          </div>
-        </div>
-        
-        {/* Header */}
+    <main className="min-h-screen pb-16" style={{ backgroundColor: 'var(--bg)' }}>
+      {/* Editorial Country Hero */}
+      <section className="border-b bg-white" style={{ borderColor: 'var(--border)' }}>
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+          <Link
+            href="/#destinations"
+            className="mb-6 inline-flex items-center gap-1.5 text-sm font-semibold"
+            style={{ color: 'var(--brand-blue-dark)' }}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>All Destinations</span>
+          </Link>
 
-        <main className="flex-1">
-          {/* Hero Banner Section */}
-          <section className="relative h-[70vh] flex items-center justify-center overflow-hidden">
-            {/* Back button - uses FaArrowLeft and handleBackToHome to satisfy linters */}
-            <button
-              aria-label="Back to home"
-              onClick={handleBackToHome}
-              className="absolute top-6 left-6 z-20 bg-white/80 hover:bg-white text-gray-800 p-2 rounded-full shadow-md"
-            >
-              <FaArrowLeft />
-            </button>
-            <div className="absolute inset-0">
-              <motion.div
-                className="absolute inset-0"
-                initial={{ opacity: 0, scale: 1.05 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 1.5, ease: "easeInOut" }}
-                style={{
-                  transform: `translateY(${scrollY * 0.5}px)`,
-                }}
-              >
-                {/* Safe banner values */}
-                <img
-                  src={countryData?.image || '/file.svg'}
-                  alt={`${countryData?.name || countryName} banner`}
-                  className="w-full h-full object-cover"
-                  loading="eager"
-                />
-                <div className="absolute inset-0 bg-black/40" />
-              </motion.div>
-            </div>
-            
-            {/* Banner Content */}
-            <div className="relative z-10 text-center max-w-4xl mx-auto px-6">
-              <motion.div
-                className="text-white"
-                initial={{ y: 50, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                transition={{ delay: 0.3, duration: 1, ease: "easeOut" }}
-              >
-                <motion.h1 
-                  className="text-4xl md:text-7xl font-bold mb-6 text-white drop-shadow-2xl leading-tight"
-                  initial={{ y: 40, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.5, duration: 1 }}
+          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
+            <div className="space-y-5 lg:col-span-6">
+              {destination.badge && (
+                <span
+                  className="inline-block rounded-full px-3 py-1 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--brand-orange-soft)', color: 'var(--brand-orange-dark)' }}
                 >
-                  {countryData?.name || countryName}
-                </motion.h1>
-                
-                <motion.p
-                  className="text-xl md:text-2xl font-light mb-8 max-w-2xl mx-auto leading-relaxed text-white drop-shadow-lg"
-                  initial={{ y: 30, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.7, duration: 0.8 }}
-                >
-                  {countryData?.description || ''}
-                </motion.p>
-              </motion.div>
-            </div>
-          </section>
+                  {destination.badge}
+                </span>
+              )}
+              <h1 className="font-display hero-title font-bold">{destination.name}</h1>
+              <p className="prose-pretty text-base sm:text-lg" style={{ color: 'var(--ink-muted)' }}>
+                {destination.description}
+              </p>
 
-          {/* Dev debug: show fetched countryData JSON when not in production */}
-          {process.env.NODE_ENV !== 'production' && countryData && (
-            <div className="max-w-6xl mx-auto px-4 mb-6">
-              <details className="bg-gray-100 p-4 rounded">
-                <summary className="cursor-pointer text-sm text-gray-700">Debug: countryData (click to expand)</summary>
-                <pre className="text-xs text-gray-700 overflow-auto mt-2">{JSON.stringify(countryData, null, 2)}</pre>
-              </details>
-            </div>
-          )}
-
-          {/* Itineraries Section */}
-          <section className="relative py-20 px-4 bg-white">
-            <div className="max-w-6xl mx-auto">
-              <motion.div
-                className="text-center mb-16"
-                initial={{ y: 50, opacity: 0 }}
-                whileInView={{ y: 0, opacity: 1 }}
-                transition={{ duration: 0.8 }}
-                viewport={{ once: true }}
-              >
-                <motion.h2 
-                  className="text-3xl md:text-5xl font-bold mb-6 text-gray-800"
-                  initial={{ y: 30, opacity: 0 }}
-                  whileInView={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.2, duration: 0.8 }}
-                  viewport={{ once: true }}
-                >
-                  Available Itineraries
-                </motion.h2>
-                
-                <motion.p
-                  className="text-xl md:text-2xl text-gray-600 font-light mb-12 max-w-4xl mx-auto leading-relaxed"
-                  initial={{ y: 30, opacity: 0 }}
-                  whileInView={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.4, duration: 0.8 }}
-                  viewport={{ once: true }}
-                >
-                  Choose from our carefully curated itineraries to explore the best of {countryData?.name || countryName}.
-                </motion.p>
-              </motion.div>
-
-              {/* No itineraries message */}
-              {(!loading && (!countryData || !countryData.itineraries || countryData.itineraries.length === 0)) && (
-                <div className="text-center text-gray-500 mt-8">No itineraries available for {countryData?.name || countryName}.</div>
+              {highlights.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {highlights.map((h) => (
+                    <span
+                      key={h}
+                      className="rounded-md px-3 py-1 text-xs font-medium"
+                      style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--ink)' }}
+                    >
+                      {h}
+                    </span>
+                  ))}
+                </div>
               )}
 
-              {/* Itineraries Grid */}
-              <motion.div
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
-                initial="hidden"
-                whileInView="visible"
-                viewport={{ once: true }}
-                variants={{ 
-                  visible: { 
-                    transition: { 
-                      staggerChildren: 0.2,
-                      delayChildren: 0.3
-                    } 
-                  } 
-                }}
-              >
-                {(countryData?.itineraries || []).map((itinerary) => (
-                  <motion.div
-                    key={itinerary.id}
-                    className="group bg-white rounded-2xl sm:rounded-3xl shadow-lg hover:shadow-xl transition-all duration-500 cursor-pointer flex flex-col border border-gray-200 overflow-hidden"
-                    variants={{
-                      hidden: { opacity: 0, y: 50, scale: 0.9 },
-                      visible: { opacity: 1, y: 0, scale: 1 }
-                    }}
-                    whileHover={{ 
-                      scale: 1.02, 
-                      y: -8,
-                      transition: { duration: 0.3, ease: "easeOut" }
-                    }}
-                  >
-                    <div className="relative overflow-hidden">
-                      <motion.div
-                        className="relative w-full h-44 sm:h-48 md:h-40 lg:h-44 overflow-hidden"
-                        onClick={() => handleViewItinerary(itinerary)}
-                        whileHover={{ scale: 1.1 }}
-                        transition={{ duration: 0.6 }}
-                      >
-                        <img
-                          src={itinerary.image || '/file.svg'}
-                          alt={itinerary.name}
-                          className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                          loading="lazy"
-                        />
-                      </motion.div>
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                    </div>
-                    <div className="p-2 sm:p-4 flex flex-col flex-1 bg-white">
-                      <h3 className="text-sm sm:text-base md:text-base font-extrabold mb-1 sm:mb-2 bg-clip-text text-transparent bg-gradient-to-r from-[#1679b1] to-[#f05b2d] tracking-tight">
-                        {itinerary.name}
-                      </h3>
-                      <p className="text-gray-600 mb-2 sm:mb-3 flex-1 text-xs sm:text-sm md:text-sm font-normal">
-                        {itinerary.description}
-                      </p>
-                      {itinerary.highlights && (
-                        // show up to 4 tags and a "+N more" indicator when there are extras
-                        (() => {
-                          const displayed = (itinerary.highlights || []).slice(0, 4);
-                          const extra = Math.max(0, (itinerary.highlights || []).length - displayed.length);
-                          return (
-                            <ul className="flex flex-wrap gap-2 sm:gap-3 mb-4 sm:mb-6">
-                              {displayed.map((h, i) => (
-                                <motion.li
-                                  key={i}
-                                  className="bg-blue-50 text-[#3b76ad] text-xs sm:text-sm font-medium px-2 sm:px-4 py-1 sm:py-2 rounded-full border border-blue-200"
-                                  initial={{ opacity: 0, scale: 0.8 }}
-                                  whileInView={{ opacity: 1, scale: 1 }}
-                                  transition={{ delay: 0.2 + i * 0.1 }}
-                                  viewport={{ once: true }}
-                                >
-                                  {h}
-                                </motion.li>
-                              ))}
-                              {extra > 0 && (
-                                <li className="bg-gray-100 text-gray-600 text-[11px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full border border-gray-200">
-                                  +{extra} more
-                                </li>
-                              )}
-                            </ul>
-                          );
-                        })()
-                      )}
-                      <div className="flex flex-col sm:flex-row gap-2 sm:gap-4 mt-auto flex-nowrap w-full">
-                          <motion.button
-                          className="bg-[#3b76ad] hover:bg-blue-700 text-white px-3 sm:px-6 md:px-8 py-2 sm:py-3 rounded-lg sm:rounded-xl flex-1 flex items-center justify-center gap-1 sm:gap-2 font-semibold shadow-lg text-sm sm:text-base md:text-lg transition-all min-w-0 whitespace-nowrap"
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation();
-                            // route using slug if available, otherwise city or id
-                            const slug = (((itinerary as unknown) as Record<string, unknown>).slug as string) || itinerary.city || itinerary.id;
-                            handleViewItinerary({ ...itinerary, id: slug });
-                          }}
-                          aria-label={`View itinerary for ${itinerary.name}`}
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                          transition={{ duration: 0.2 }}
-                        >
-                          <span className="shrink-0 flex items-center"><FaChevronRight /></span>
-                          <span className="truncate text-xs sm:text-sm">View</span>
-                        </motion.button>
-                        <motion.button
-                          className="border-2 border-[#3b76ad] text-[#3b76ad]  hover:bg-blue-50 px-3 sm:px-6 md:px-8 py-2 sm:py-3 rounded-lg sm:rounded-xl flex-1 flex items-center justify-center gap-1 sm:gap-2 font-semibold shadow-lg text-sm sm:text-base md:text-lg transition-all bg-white min-w-0 whitespace-nowrap"
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation();
-                            handleBookTrip(itinerary);
-                          }}
-                          aria-label={`Book trip to ${itinerary.name}`}
-                          whileHover={{ scale: 1.05 }}
-                          whileTap={{ scale: 0.95 }}
-                          transition={{ duration: 0.2 }}
-                        >
-                          <span className="shrink-0 flex items-center"><FaWhatsapp /></span>
-                          <span className="truncate text-xs sm:text-sm">Book</span>
-                        </motion.button>
-                      </div>
-                    </div>
-                  </motion.div>
-                ))}
-              </motion.div>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <a
+                  href={waLink(`Hello Jalan Overseas, I want to plan a trip to ${destination.name}.`)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-primary inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Book {destination.name} via WhatsApp</span>
+                </a>
+                <Link href="/visa" className="btn-outline rounded-lg px-4 py-2.5 text-sm font-semibold">
+                  Check Visa Info
+                </Link>
+              </div>
             </div>
-          </section>
-        </main>
-      </div>
-    </>
-  );
-};
 
-export default CountryClient; 
+            <div className="lg:col-span-6">
+              {heroImg && (
+                <div className="overflow-hidden rounded-2xl border" style={{ borderColor: 'var(--border)' }}>
+                  <img
+                    src={heroImg}
+                    alt={destination.name}
+                    className="block aspect-[16/11] w-full object-cover"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Available Itineraries */}
+      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="mb-8 flex items-end justify-between gap-4">
+          <div>
+            <h2 className="font-display section-title font-bold">
+              Curated {destination.name} Itineraries
+            </h2>
+            <p className="mt-1 text-sm sm:text-base" style={{ color: 'var(--ink-muted)' }}>
+              Choose a ready-made route or customize any day-by-day schedule with our advisors.
+            </p>
+          </div>
+          <span className="tabular-nums text-sm font-semibold" style={{ color: 'var(--brand-blue-dark)' }}>
+            {itineraries.length} {itineraries.length === 1 ? 'package' : 'packages'}
+          </span>
+        </div>
+
+        {itineraries.length === 0 ? (
+          <div
+            className="flex flex-col items-center gap-4 rounded-2xl border bg-white p-10 text-center"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <img src="/img/jojo_smiling.png" alt="Jojo mascot" className="jojo-float h-20 w-16 object-contain" />
+            <h3 className="font-display text-xl font-bold">Custom {destination.name} Packages Available</h3>
+            <p className="max-w-md text-sm" style={{ color: 'var(--ink-muted)' }}>
+              Our advisors build tailored {destination.name} itineraries based on your departure dates, group size, and hotel preferences.
+            </p>
+            <a
+              href={waLink(`Hello Jalan Overseas, could you send me custom itinerary options for ${destination.name}?`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Request Custom Itinerary</span>
+            </a>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {itineraries.map((it) => {
+              const itImg = it.imageUrl || it.image || heroImg;
+              const itHighlights = toList(it.highlights);
+              const cityParam = encodeURIComponent(it.slug || it.city || String(it.id));
+              return (
+                <article
+                  key={String(it.id)}
+                  className="interactive-card flex flex-col overflow-hidden rounded-2xl"
+                >
+                  {itImg && (
+                    <img src={itImg} alt={it.name} className="block aspect-[4/3] w-full object-cover" />
+                  )}
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5" />
+                          {it.city}
+                        </span>
+                        <span className="tabular-nums inline-flex items-center gap-1">
+                          <Calendar className="h-3.5 w-3.5" />
+                          {it.duration}
+                        </span>
+                      </div>
+
+                      <h3 className="font-display text-xl font-bold">{it.name}</h3>
+                      {it.price && it.price !== '$0' && (
+                        <p className="tabular-nums text-base font-bold" style={{ color: 'var(--brand-blue-dark)' }}>
+                          {it.price}
+                        </p>
+                      )}
+                      <p className="prose-pretty line-clamp-3 text-sm" style={{ color: 'var(--ink-muted)' }}>
+                        {it.description}
+                      </p>
+
+                      {itHighlights.length > 0 && (
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => toggleCardPreview(String(it.id))}
+                            aria-expanded={expandedCards.has(String(it.id))}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                            style={{ color: 'var(--brand-blue-dark)' }}
+                          >
+                            <span>
+                              {expandedCards.has(String(it.id)) ? 'Hide' : 'Preview'} highlights ({itHighlights.length})
+                            </span>
+                            <ChevronDown
+                              className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                                expandedCards.has(String(it.id)) ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
+                          <div className={`accordion-grid ${expandedCards.has(String(it.id)) ? 'is-open' : ''}`}>
+                            <div className="accordion-inner">
+                              <ul className="mt-2.5 space-y-1.5 border-t pt-2.5 text-xs" style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}>
+                                {itHighlights.map((h) => (
+                                  <li key={h} className="flex items-start gap-1.5">
+                                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--brand-green)' }} />
+                                    <span>{h}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2.5 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+                      <Link
+                        href={`/itinerary/${encodeURIComponent(params.country)}/${cityParam}`}
+                        className="btn-primary inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold"
+                      >
+                        <span>View Day-by-Day</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                      <a
+                        href={waLink(`Hello Jalan Overseas, I'm interested in "${it.name}" (${destination.name}).`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-outline rounded-lg px-3.5 py-2 text-sm font-semibold"
+                      >
+                        Book
+                      </a>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Optional Destination Gallery */}
+      {gallery.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 pb-6 sm:px-6 lg:px-8">
+          <h2 className="font-display mb-6 text-2xl font-bold">Photo Gallery</h2>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            {gallery.map((g) => (
+              <button
+                key={String(g.id)}
+                type="button"
+                onClick={() => setLightboxImg(g.imageUrl)}
+                className="overflow-hidden rounded-xl border bg-white"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <img
+                  src={g.imageUrl}
+                  alt={g.alt || destination.name}
+                  className="block aspect-[4/3] w-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {lightboxImg && (
+        <div
+          onClick={() => setLightboxImg(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImg(null)}
+            className="absolute top-5 right-5 flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#181c1c]"
+            aria-label="Close image"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxImg}
+            alt={destination.name}
+            className="max-h-[85vh] max-w-full rounded-xl object-contain"
+          />
+        </div>
+      )}
+    </main>
+  );
+}

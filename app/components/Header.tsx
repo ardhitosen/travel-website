@@ -1,71 +1,208 @@
-"use client"
+'use client';
 
-import React from "react";
-import { motion } from "framer-motion";
-// use native <img> to avoid Next image optimizer for local assets
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { Menu, MessageCircle, X } from 'lucide-react';
 
-const Header: React.FC = () => {
+const WHATSAPP_URL =
+  'https://wa.me/6281553548899?text=Hello%20Jalan%20Overseas%2C%20I%20would%20like%20to%20plan%20an%20overseas%20trip.';
+
+type NavId = 'explore' | 'promotions' | 'destinations' | 'visa';
+
+const NAV_LINKS: { id: NavId; href: string; label: string }[] = [
+  { id: 'explore', href: '/', label: 'Explore' },
+  { id: 'promotions', href: '/#promotions', label: 'Promotions' },
+  { id: 'destinations', href: '/#destinations', label: 'Destinations' },
+  { id: 'visa', href: '/visa', label: 'Visa Services' },
+];
+
+export default function Header() {
+  const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [activeNav, setActiveNav] = useState<NavId>('explore');
+
+  // Sync active tab with route, hash, and scroll position on Home
+  useEffect(() => {
+    if (!pathname) return;
+    if (pathname.startsWith('/visa')) {
+      setActiveNav('visa');
+      return;
+    }
+    if (pathname.startsWith('/country') || pathname.startsWith('/itinerary')) {
+      setActiveNav('destinations');
+      return;
+    }
+
+    const syncHash = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (hash === 'promotions') setActiveNav('promotions');
+      else if (hash === 'destinations') setActiveNav('destinations');
+      else setActiveNav('explore');
+    };
+
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, [pathname]);
+
+  useEffect(() => {
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        const docH = document.documentElement.scrollHeight - window.innerHeight;
+        setProgress(docH > 0 ? Math.min(1, Math.max(0, window.scrollY / docH)) : 0);
+
+        if (pathname === '/') {
+          const offset = window.scrollY + 140;
+          const destEl = document.getElementById('destinations');
+          const promoEl = document.getElementById('promotions');
+
+          if (destEl && offset >= destEl.offsetTop) {
+            setActiveNav('destinations');
+          } else if (promoEl && offset >= promoEl.offsetTop) {
+            setActiveNav('promotions');
+          } else {
+            setActiveNav('explore');
+          }
+        }
+
+        ticking = false;
+      });
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [pathname]);
+
+  if (pathname?.startsWith('/admin') || pathname?.startsWith('/login')) {
+    return null;
+  }
+
+  function handleNavClick(item: { id: NavId; href: string }) {
+    setActiveNav(item.id);
+    setMobileOpen(false);
+    if (item.id === 'explore' && pathname === '/') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (window.location.hash) {
+        window.history.replaceState(null, '', '/');
+      }
+    }
+  }
+
   return (
-    <header className="bg-white shadow-sm sticky top-0 z-30 border-b border-gray-200">
-      <div className="mx-3 py-3 sm:py-1 px-4 sm:px-6 lg:px-8 flex justify-between items-center">
-        <motion.div 
-          className="flex items-center gap-3 min-w-0"
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.6 }}
+    <header
+      className="sticky top-0 z-30 border-b bg-white/95 backdrop-blur-sm"
+      style={{ borderColor: 'var(--border)' }}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 -bottom-px h-[2px] w-full origin-left"
+        style={{
+          transform: `scaleX(${progress})`,
+          background: 'linear-gradient(90deg, var(--brand-blue), var(--brand-orange))',
+        }}
+      />
+
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <Link
+          href="/"
+          onClick={() => handleNavClick({ id: 'explore', href: '/' })}
+          className="flex items-center rounded-md px-1 py-1"
         >
           <img
             src="/img/JOS.png"
-            alt="Jalan Overseas Logo"
-            className="flex-shrink-0 w-[140px] h-[70px] sm:w-[160px] sm:h-[80px] lg:w-[180px] lg:h-[90px] object-contain"
-            loading="eager"
+            alt="Jalan Overseas"
+            className="block h-8 w-auto object-contain sm:h-9"
           />
-        </motion.div>
-        
-        {/* Contact and Email Info - Desktop/Tablet */}
-        <motion.div 
-          className="hidden sm:flex items-center gap-6 text-sm md:text-base ml-auto"
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-        >
-          <div className="flex items-center gap-2 text-[#3b76ad] hover:text-blue-700 transition-colors whitespace-nowrap">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M22 16.92V19a2 2 0 01-2 2A19.72 19.72 0 013 5a2 2 0 012-2h2.09a2 2 0 012 1.72c.13.81.36 1.6.68 2.35a2 2 0 01-.45 2.11l-.27.27a16 16 0 006.29 6.29l.27-.27a2 2 0 012.11-.45c.75.32 1.54.55 2.35.68A2 2 0 0122 16.92z" />
-            </svg>
-            <a href="tel:+6281553548899" className="whitespace-nowrap hover:text-blue-700">+62 815-5354-8899</a>
-          </div>
-          <div className="flex items-center gap-2 text-[#3b76ad] hover:text-blue-700 transition-colors whitespace-nowrap">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4h16v16H4z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M22 6l-10 7L2 6" />
-            </svg>
-            <a href="mailto:info@jalanoverseas.com" className="whitespace-nowrap hover:text-blue-700">info@jalanoverseas.com</a>
-          </div>
-        </motion.div>
+        </Link>
 
-        {/* Compact Contact - Mobile */}
-        <motion.div
-          className="flex sm:hidden items-center gap-4 ml-auto"
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-        >
-          <a href="tel:+6281553548899" className="text-[#3b76ad] hover:text-blue-700 p-2 rounded-full bg-blue-50 border border-blue-100">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M22 16.92V19a2 2 0 01-2 2A19.72 19.72 0 013 5a2 2 0 012-2h2.09a2 2 0 012 1.72c.13.81.36 1.6.68 2.35a2 2 0 01-.45 2.11l-.27.27a16 16 0 006.29 6.29l.27-.27a2 2 0 012.11-.45c.75.32 1.54.55 2.35.68A2 2 0 0122 16.92z" />
-            </svg>
+        <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+          {NAV_LINKS.map((item) => {
+            const active = activeNav === item.id;
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                onClick={() => handleNavClick(item)}
+                aria-current={active ? 'page' : undefined}
+                className="rounded-lg px-3.5 py-2 text-sm whitespace-nowrap transition-colors"
+                style={{
+                  color: active ? 'var(--brand-blue-dark)' : 'var(--ink-muted)',
+                  backgroundColor: active ? 'var(--brand-blue-soft)' : 'transparent',
+                  fontWeight: active ? 600 : 500,
+                }}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          <a
+            href={WHATSAPP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-primary hidden items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold whitespace-nowrap sm:inline-flex"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>WhatsApp Us</span>
           </a>
-          <a href="mailto:info@jalanoverseas.com" className="text-[#3b76ad] hover:text-blue-700 p-2 rounded-full bg-blue-50 border border-blue-100">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4h16v16H4z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M22 6l-10 7L2 6" />
-            </svg>
-          </a>
-        </motion.div>
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            className="btn-outline inline-flex h-10 w-10 items-center justify-center rounded-lg md:hidden"
+            aria-label="Toggle navigation menu"
+            aria-expanded={mobileOpen}
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
+
+      {mobileOpen && (
+        <div
+          className="space-y-1 border-t bg-white px-4 py-3 md:hidden"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          {NAV_LINKS.map((item) => {
+            const active = activeNav === item.id;
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                onClick={() => handleNavClick(item)}
+                aria-current={active ? 'page' : undefined}
+                className="block rounded-lg px-3 py-2.5 text-base transition-colors"
+                style={{
+                  color: active ? 'var(--brand-blue-dark)' : 'var(--ink)',
+                  backgroundColor: active ? 'var(--brand-blue-soft)' : 'transparent',
+                  fontWeight: active ? 600 : 500,
+                }}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+          <div className="mt-2 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>WhatsApp +62 815-5354-8899</span>
+            </a>
+          </div>
+        </div>
+      )}
     </header>
   );
-};
-
-export default Header; 
+}

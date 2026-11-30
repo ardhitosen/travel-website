@@ -1,885 +1,797 @@
-"use client"
-import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { FaWhatsapp, FaChevronRight } from "react-icons/fa";
-// removed Head since we rely on global fonts
-import Image from "next/image";
-import { useRouter } from "next/navigation";
+'use client';
 
-interface TravelOption {
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  FileCheck2,
+  MessageCircle,
+  Search,
+  X,
+} from 'lucide-react';
+
+interface BannerSlide {
+  id: number;
+  imageUrl: string;
+  fact: string;
+  title?: string | null;
+  description?: string | null;
+  destination: string;
+  position: number;
+}
+
+interface Promotion {
+  id: number;
+  imageUrl: string;
+  title?: string | null;
+  description?: string | null;
+  position: number;
+}
+
+interface Destination {
   id: number;
   name: string;
-  image: string;
   description: string;
-  itineraries: CountryItinerary[];
-  gallery: string[];
-  highlights?: string[];
-  badge?: string;
+  imageUrl: string;
+  highlights: string[] | string;
+  badge?: string | null;
 }
 
-interface CountryItinerary {
-  id: string;
-  name: string;
-  city: string;
-  duration: string;
-  price: string;
-  image: string;
-  description: string;
-  days: ItineraryDay[]; // API shape uses `days` containing activities
-  highlights: string[];
+const WHATSAPP_NUMBER = '6281553548899';
+
+function waLink(message: string) {
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
-interface ItineraryDay {
-  day: number;
-  activities: string[];
-}
-
-const TravelApp = () => {
-  // Fallback component for failed images
-  const ImageFallback = ({ className }: { className?: string }) => (
-    <div className={`bg-gradient-to-br from-blue-100 to-purple-100 flex items-center justify-center ${className}`}>
-      <div className="text-center">
-        <svg className="w-16 h-16 mx-auto text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-        </svg>
-        <p className="text-gray-500 text-sm">Image unavailable</p>
-      </div>
-    </div>
-  );
-
-const [showItinerary, setShowItinerary] = useState(false);
-  const [selectedDestination] = useState<TravelOption | null>(null);
-const [galleryOpen, setGalleryOpen] = useState(false);
-const [galleryImages, setGalleryImages] = useState<string[]>([]);
-const [galleryIndex, setGalleryIndex] = useState(0);
-const [scrollY] = useState(0);
-const [imageError, setImageError] = useState<{[key: string]: boolean}>({});
-const router = useRouter();
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const [fetchedBanners, setFetchedBanners] = useState<Record<string, unknown>[] | null>(null);
-  const [fetchedDestinations, setFetchedDestinations] = useState<TravelOption[] | null>(null);
-  const [fetchedPromotions, setFetchedPromotions] = useState<Record<string, unknown>[] | null>(null);
-  const [promoModalOpen, setPromoModalOpen] = useState(false);
-  const [selectedPromoImage, setSelectedPromoImage] = useState<string>("");
-
-  // Derived data from backend
-  const bannerSlides = (fetchedBanners || []).map((s) => {
-    const src = s as Record<string, unknown>;
-    const image = typeof src["imageUrl"] === "string" ? (src["imageUrl"] as string) : "";
-    const fact = typeof src["fact"] === "string" ? (src["fact"] as string) : "";
-    const destination = typeof src["destination"] === "string" ? (src["destination"] as string) : "";
-    return { image, fact, destination };
-  });
-  const destinations: TravelOption[] = (fetchedDestinations || []).map((d: unknown) => {
-    const obj = d as Record<string, unknown>;
-    return {
-      ...(obj as object),
-      image: typeof obj.image === 'string' ? obj.image : (typeof obj.imageUrl === 'string' ? obj.imageUrl : '')
-    } as TravelOption;
-  });
-
-  // Build promo items from the Promotion table (via /api/promotions), limit to 2.
-  // Fall back to static promos if none available.
-  const promoItems = (fetchedPromotions && fetchedPromotions.length)
-    ? fetchedPromotions.slice(0, 2).map((p, i) => {
-        const img = (p.imageUrl || p.image || '') as string;
-        const title = (p.title && String(p.title).length) ? String(p.title) : (p.fact && String(p.fact).length ? String(p.fact) : (p.destination || `Promotion ${i + 1}`));
-        const description = (p.description || p.destination || '') as string;
-        return { id: p.id ?? `cms-${i}`, image: img, title, description, destination: p.destination || undefined };
-      })
-    : [
-      {
-        id: 1,
-        image: "https://images.unsplash.com/photo-1469474968028-56623f02e42e?q=80&w=1000&auto=format&fit=crop",
-        title: "Summer Escape",
-        description: "Up to 30% off on summer destinations"
-      },
-      {
-        id: 2,
-        image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?q=80&w=1000&auto=format&fit=crop",
-        title: "Family Packages",
-        description: "Special rates for family vacations"
-      }
-    ];
-
-  // helper to normalize legacy/list objects that may have `.values` or be arrays
-  const normalizeToArray = (val: unknown): string[] => {
-    if (Array.isArray(val)) return val as string[];
-    if (val && typeof val === 'object') {
-      const v = val as { values?: unknown };
-      if (Array.isArray(v.values)) return v.values as string[];
+function normalizeHighlights(raw: string[] | string | null | undefined): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+    } catch {
+      return raw.split(',').map((s) => s.trim()).filter(Boolean);
     }
-    return [];
-  };
+  }
+  return [];
+}
+
+function slugifyCountry(name: string) {
+  return encodeURIComponent(name.toLowerCase().trim().replace(/\s+/g, '-'));
+}
+
+export default function HomePage() {
+  const [banners, setBanners] = useState<BannerSlide[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [carouselPaused, setCarouselPaused] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Promo poster lightbox
+  const [activePromo, setActivePromo] = useState<Promotion | null>(null);
+
+  // Hotel concierge modal
+  const [hotelOpen, setHotelOpen] = useState(false);
+  const [hotelCity, setHotelCity] = useState('');
+  const [hotelNights, setHotelNights] = useState('4');
+  const [hotelRooms, setHotelRooms] = useState('1');
+  const [hotelTier, setHotelTier] = useState('4-Star Central Hotel');
 
   useEffect(() => {
-    const load = async () => {
+    let active = true;
+    async function load() {
       try {
-          const [b, d, p] = await Promise.all([
-            fetch('/api/banners').then(r => r.ok ? r.json() : []),
-            fetch('/api/destinations').then(r => r.ok ? r.json() : []),
-            fetch('/api/promotions').then(r => r.ok ? r.json() : [])
-          ]);
-        if (Array.isArray(b)) setFetchedBanners(b);
-        if (Array.isArray(d)) setFetchedDestinations(d);
-        // promotions should come from the Promotion table via the promotions API
-        if (Array.isArray(p)) setFetchedPromotions(p);
-      } catch {
-        // ignore
+        const [bRes, pRes, dRes] = await Promise.all([
+          fetch('/api/banners'),
+          fetch('/api/promotions'),
+          fetch('/api/destinations'),
+        ]);
+        const [bData, pData, dData] = await Promise.all([
+          bRes.ok ? bRes.json() : [],
+          pRes.ok ? pRes.json() : [],
+          dRes.ok ? dRes.json() : [],
+        ]);
+        if (!active) return;
+        const sortedBanners = Array.isArray(bData)
+          ? [...bData].sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+          : [];
+        const sortedPromos = Array.isArray(pData)
+          ? [...pData].sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+          : [];
+        setBanners(sortedBanners);
+        setPromotions(sortedPromos);
+        setDestinations(Array.isArray(dData) ? dData : []);
+      } finally {
+        if (active) setLoading(false);
       }
-    };
+    }
     load();
+    return () => {
+      active = false;
+    };
   }, []);
 
-    useEffect(() => {
-      if (!bannerSlides.length) return;
-      const t = setInterval(() => {
-        setCurrentSlide((s) => (s + 1) % bannerSlides.length);
-      }, 6000);
-      return () => clearInterval(t);
-    }, [bannerSlides.length]);
+  // Auto-rotate hero banners every 5s (respecting prefers-reduced-motion & pause on hover)
+  useEffect(() => {
+    if (banners.length <= 1 || carouselPaused) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % banners.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [banners.length, carouselPaused]);
 
-  const handleBookTrip = (destination: { name?: string }) => {
-    const message = `Hello, I want to book a trip to ${destination.name || 'your selection'}.`;
-const whatsappUrl = `https://wa.me/6281553548899?text=${encodeURIComponent(message)}`;
-window.open(whatsappUrl, "_blank");
-};
+  // Reveal-safe scroll observer
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!('IntersectionObserver' in window)) return;
+    document.documentElement.classList.add('motion-ready');
+    const els = document.querySelectorAll('.scroll-reveal');
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.remove('reveal-pending');
+            entry.target.classList.add('is-revealed');
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
+    );
+    els.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top > window.innerHeight * 0.92) {
+        el.classList.add('reveal-pending');
+        obs.observe(el);
+      } else {
+        el.classList.add('is-revealed');
+      }
+    });
+    return () => obs.disconnect();
+  }, [loading, promotions.length, destinations.length]);
 
-const handleOpenGallery = (images: string[], index: number = 0) => {
-setGalleryImages(images);
-setGalleryIndex(index);
-setGalleryOpen(true);
-};
+  const filteredDestinations = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return destinations;
+    return destinations.filter((d) => {
+      const hl = normalizeHighlights(d.highlights).join(' ').toLowerCase();
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.description.toLowerCase().includes(q) ||
+        hl.includes(q)
+      );
+    });
+  }, [destinations, searchQuery]);
 
-const handleOpenPromoModal = (image: string) => {
-setSelectedPromoImage(image);
-setPromoModalOpen(true);
-};
+  const activeSlide = banners[slideIdx];
 
-useEffect(() => {
-if (!galleryOpen) return;
-const handleKey = (e: KeyboardEvent) => {
-if (e.key === "Escape") setGalleryOpen(false);
-if (e.key === "ArrowRight") setGalleryIndex((i: number) => (i + 1) % galleryImages.length);
-if (e.key === "ArrowLeft") setGalleryIndex((i: number) => (i - 1 + galleryImages.length) % galleryImages.length);
-};
-window.addEventListener("keydown", handleKey);
-return () => window.removeEventListener("keydown", handleKey);
-}, [galleryOpen, galleryImages.length]);
-
-return (
-  <>
-    <div className="min-h-screen bg-gray-50 font-sans flex flex-col">
-      {/* Subtle background pattern */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute inset-0 bg-gray-50"></div>
-        <div className="absolute top-0 left-0 w-full h-full opacity-5">
-          <div className="absolute top-20 left-20 w-32 h-32 border border-gray-300 rounded-full"></div>
-          <div className="absolute top-40 right-32 w-24 h-24 border border-gray-300 rounded-full"></div>
-          <div className="absolute bottom-32 left-1/3 w-20 h-20 border border-gray-300 rounded-full"></div>
-        </div>
-      </div>
-      
-        {/* Header is global */}
-      <main className="flex-1">
-        {/* Hero Banner Section */}
-        <section className="relative h-[60vh] sm:h-[70vh] flex items-center justify-center overflow-hidden">
-          <div className="absolute inset-0">
-            <AnimatePresence initial={false}>
-                {bannerSlides.length > 0 && bannerSlides.map((slide, index) =>
-                index === currentSlide ? (
-                  <motion.div
-                    key={index}
-                    className="absolute inset-0"
-                    initial={{ opacity: 0, scale: 1.05 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.98 }}
-                    transition={{ duration: 1.5, ease: "easeInOut" }}
-                    style={{
-                      transform: `translateY(${scrollY * 0.5}px)`,
-                    }}
-                  >
-                    {imageError[slide.image] ? (
-                      <ImageFallback className="w-full h-full" />
-                    ) : (
-                      <img
-                        src={slide.image}
-                        alt={`Travel banner ${index + 1}`}
-                        className="w-full h-full object-cover"
-                        loading={index === 0 ? 'eager' : 'lazy'}
-                        onError={() => setImageError(prev => ({ ...prev, [slide.image]: true }))}
-                      />
-                    )}
-                    <div className="absolute inset-0 bg-black/40" />
-                  </motion.div>
-                ) : null
-              )}
-            </AnimatePresence>
-          </div>
-          
-          {/* Scroll indicator */}
-          <motion.div 
-            className="absolute bottom-6 sm:bottom-8 left-1/2 transform -translate-x-1/2 text-white/80"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 1.1, duration: 0.8 }}
-          >
-            <div className="flex flex-col items-center gap-2">
-              <span className="text-xs sm:text-sm font-medium">Scroll to explore</span>
-              <motion.div
-                className="w-6 h-10 border-2 border-white/50 rounded-full flex justify-center"
-                animate={{ y: [0, 10, 0] }}
-                transition={{ duration: 2, repeat: Infinity }}
-              >
-                <div className="w-1 h-3 bg-white/70 rounded-full mt-2"></div>
-              </motion.div>
+  return (
+    <main className="min-h-screen">
+      {/* HERO */}
+      <section className="mx-auto max-w-7xl px-4 pt-8 pb-12 sm:px-6 lg:px-8 lg:pt-12 lg:pb-16">
+        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+          <div className="space-y-6 lg:col-span-6">
+            <div
+              className="inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-semibold"
+              style={{ backgroundColor: 'var(--brand-orange-soft)', color: 'var(--brand-orange-dark)' }}
+            >
+              <img src="/img/icon.png" alt="" className="h-5 w-4 shrink-0 object-contain" aria-hidden="true" />
+              <span>Overseas Travel &amp; Visa Specialists</span>
             </div>
-          </motion.div>
-        </section>
 
-          {/* Welcome Title */}
-  <section className="relative px-2 bg-white py-3 sm:py-2 mt-1 sm:mt-2">
-          <div className="w-full">
-            <motion.div 
-              className="text-center mb-1 px-3"
-              initial={{ y: 30, opacity: 0 }}
-              whileInView={{ y: 0, opacity: 1 }}
-              transition={{ delay: 0.1, duration: 0.6 }}
-              viewport={{ once: true }}
+            <h1 className="font-display hero-title font-bold" style={{ color: 'var(--ink)' }}>
+              Eyes to see <span className="italic font-semibold" style={{ color: 'var(--brand-blue)' }}>the World</span>, planned with care.
+            </h1>
+
+            <p className="prose-pretty text-base sm:text-lg" style={{ color: 'var(--ink-muted)' }}>
+              Your trusted partner for overseas travel—curated international itineraries, seasonal promotions, hotel reservations, and seamless visa assistance.
+            </p>
+
+            {/* Quick Destination Finder */}
+            <div
+              className="rounded-xl border bg-white p-4 sm:p-5"
+              style={{ borderColor: 'var(--border)', boxShadow: '0 6px 18px -8px rgba(13,47,69,0.08)' }}
             >
-              <span className="inline-block font-extrabold text-4xl py-5 sm:text-5xl md:text-6xl lg:text-7xl px-4 sm:px-6 tracking-wide">
-                <span className="block md:inline text-[#e0663e]">Welcome To</span>
-                <span className="block md:inline md:ml-6 text-[#3b76ad]">Jalan Overseas</span>
-              </span>
-            </motion.div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  document.getElementById('destinations')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="flex flex-col gap-2.5 sm:flex-row"
+              >
+                <div className="relative flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
+                    style={{ color: 'var(--ink-muted)' }}
+                  />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search Thailand, Vietnam, South Korea, Dubai..."
+                    className="w-full rounded-lg border py-2.5 pr-3 pl-10 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1478b0]"
+                    style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
+                  />
+                </div>
+                <button type="submit" className="btn-primary shrink-0 rounded-lg px-5 py-2.5 text-sm font-semibold">
+                  Explore
+                </button>
+              </form>
+            </div>
           </div>
-        </section>
 
-        {/* Welcome Section */}
-        <section className="relative min-h-[70svh] px-4 bg-white flex items-center pt-6 md:pt-0" id="welcome-destinations">
-          <div className="w-full">
-            <motion.div
-              className="text-center mb-16"
-              initial={{ y: 50, opacity: 0 }}
-              whileInView={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.8 }}
-              viewport={{ once: true }}
+          {/* Rotating Hero Banner Carousel (from /api/banners) */}
+          <div className="relative lg:col-span-6">
+            <img
+              src="/img/jojo_holiday.png"
+              alt=""
+              aria-hidden="true"
+              className="jojo-float jojo-float-badge pointer-events-none absolute -top-7 -right-4 z-20 hidden h-20 w-16 select-none object-contain sm:block"
+            />
+
+            <div
+              onMouseEnter={() => setCarouselPaused(true)}
+              onMouseLeave={() => setCarouselPaused(false)}
+              className="relative overflow-hidden rounded-2xl border bg-white"
+              style={{ borderColor: 'var(--border)' }}
             >
-        <motion.p
-          className="text-xl sm:text-2xl md:text-3xl lg:text-4xl text-gray-600 font-light mb-2 max-w-5xl mx-auto leading-relaxed"
-                initial={{ y: 30, opacity: 0 }}
-                whileInView={{ y: 0, opacity: 1 }}
-                transition={{ delay: 0.6, duration: 0.8 }}
-                viewport={{ once: true }}
-              >
-               Eyes to see the World<br/>Your Trusted Partner for Overseas Travel
-              </motion.p>
-            </motion.div>
-
-             {/* Action Buttons Grid */}
-             <motion.div
-               className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto"
-               initial="hidden"
-               whileInView="visible"
-               viewport={{ once: true }}
-               variants={{ 
-                 visible: { 
-                   transition: { 
-                     staggerChildren: 0.2,
-                     delayChildren: 0.3
-                   } 
-                 } 
-               }}
-             >
-               {[
-                 {
-                   title: "Visa",
-                   description: "Check available visa requirements and applications.",
-                  action: () => router.push('/visa'),
-                  icon: null,
-                   color: "from-[#3b76ad] to-blue-500"
-                 },
-                 {
-                   title: "Hotels",
-                   description: "Discover and reserve premium accommodations worldwide.",
-                  // Open WhatsApp for hotels inquiries
-                  action: () => handleBookTrip({ name: 'Hotels' }),
-                  icon: null,
-                   color: "from-purple-600 to-purple-700"
-                 },
-                 {
-                   title: "Custom Order",
-                   description: "Request a tailored itinerary — we design a package just for you.",
-                  // Open WhatsApp for custom order requests
-                  action: () => handleBookTrip({ name: 'Custom Order' }),
-                  icon: null,
-                   color: "from-yellow-500 to-orange-500"
-                 }
-               ].map((button, index) => (
-                 <motion.div
-                   key={index}
-                   className="bg-white rounded-3xl p-8 shadow-lg border border-gray-200 text-center hover:shadow-xl transition-all duration-500 cursor-pointer"
-                   variants={{
-                     hidden: { opacity: 0, y: 50 },
-                     visible: { opacity: 1, y: 0 }
-                   }}
-                   whileHover={{ y: -10, scale: 1.02 }}
-                   onClick={button.action}
-                 >
-                   <div className="text-6xl mb-6">{button.icon}</div>
-                   <h3 className="text-3xl font-bold text-gray-800 mb-4">{button.title}</h3>
-                   <p className="text-gray-600 text-xl leading-relaxed mb-6">{button.description}</p>
-                   <motion.button
-                     className={`w-full bg-gradient-to-r ${button.color} text-white font-bold py-4 px-6 rounded-2xl shadow-lg text-xl transition-all duration-300 hover:shadow-xl`}
-                     whileHover={{ scale: 1.05 }}
-                     whileTap={{ scale: 0.95 }}
-                   >
-                     View {button.title}
-                   </motion.button>
-                 </motion.div>
-               ))}
-             </motion.div>
-           </div>
-         </section>
-
-          {/* Destinations */}
-         <section className="relative py-14 px-4 bg-white">
-           <div className="w-full">
-             {/* Promotional Images Section */}
-             <motion.div
-               className="mb-8 sm:mb-10"
-               initial={{ opacity: 0, y: 30 }}
-               whileInView={{ opacity: 1, y: 0 }}
-               transition={{ duration: 0.8 }}
-               viewport={{ once: true }}
-             >
-               <motion.h3
-                 className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-800 mb-4 sm:mb-6 text-center"
-                 initial={{ opacity: 0, scale: 0.9 }}
-                 whileInView={{ opacity: 1, scale: 1 }}
-                 transition={{ duration: 0.6, delay: 0.2 }}
-                 viewport={{ once: true }}
-               >
-                 Special Promotions
-               </motion.h3>
-               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8 max-w-4xl py-3 mx-auto">
-                 {promoItems.map((promo, idx) => (
-                   <motion.div
-                     key={promo.id}
-                     className="group relative overflow-hidden rounded-2xl sm:rounded-3xl shadow-lg hover:shadow-xl transition-all duration-500 cursor-pointer"
-                     whileHover={{ scale: 1.02, y: -5 }}
-                     initial={{ opacity: 0, y: 50 }}
-                     whileInView={{ opacity: 1, y: 0 }}
-                     transition={{ duration: 0.6, delay: idx * 0.2 }}
-                     viewport={{ once: true }}
-                      onClick={() => {
-                        const promoObj = promo as Record<string, unknown>;
-                        if (promoObj.destination && typeof promoObj.destination === 'string') {
-                          // promotion.destination should be a slug when coming from CMS; encode and navigate
-                          router.push(`/country/${encodeURIComponent(String(promoObj.destination).toLowerCase())}`);
-                        } else {
-                          handleOpenPromoModal(promo.image);
-                        }
-                      }}
-                   >
-                     <div className="relative h-48 sm:h-64 overflow-hidden">
-                       {imageError[promo.image] ? (
-                         <ImageFallback className="w-full h-full" />
-                       ) : (
-                         <img
-                           src={promo.image}
-                           alt={promo.title}
-                           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
-                           loading="lazy"
-                           onError={() => setImageError(prev => ({ ...prev, [promo.image]: true }))}
-                         />
-                       )}
-                       {/* Stronger permanent gradient to guarantee contrast for white text */}
-                       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-transparent opacity-100 transition-opacity duration-300" />
-                       <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 transform translate-y-2 group-hover:translate-y-0 transition-transform duration-300">
-                         <h4 className="text-xl sm:text-2xl md:text-3xl font-bold mb-2 text-white" style={{ textShadow: '0 6px 18px rgba(0,0,0,0.6)' }}>{promo.title}</h4>
-                         <p className="text-base sm:text-lg md:text-xl opacity-90 text-white" style={{ textShadow: '0 4px 12px rgba(0,0,0,0.45)' }}>{promo.description}</p>
-                       </div>
-                     </div>
-                   </motion.div>
-                 ))}
-               </div>
-             </motion.div>
-
-             <motion.h2 
-               className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-gray-800 mb-8 sm:mb-12 text-center"
-               initial={{ y: 30, opacity: 0 }}
-               whileInView={{ y: 0, opacity: 1 }}
-               transition={{ duration: 0.8 }}
-               viewport={{ once: true }}
-             >
-               Popular Destinations
-             </motion.h2>
-             <motion.div
-               className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4 gap-3 sm:gap-4 px-2 sm:px-4"
-               initial="hidden"
-               whileInView="visible"
-               viewport={{ once: true }}
-               variants={{ 
-                 visible: { 
-                   transition: { 
-                     staggerChildren: 0.15,
-                     delayChildren: 0.2
-                   } 
-                 } 
-               }}
-             >
-            {destinations.map((option, idx: number) => {
-              const highlights: string[] = normalizeToArray(option.highlights || []);
-              const galleryUrls: string[] = Array.isArray(option.gallery) ? option.gallery : [];
-                  return (
-                 <motion.div
-                   key={option.id}
-                   className="group bg-white rounded-2xl sm:rounded-3xl shadow-lg hover:shadow-xl transition-all duration-500 cursor-pointer flex flex-col border border-gray-200 overflow-hidden"
-                   whileHover={{ 
-                     scale: 1.02, 
-                     y: -8,
-                     transition: { duration: 0.3, ease: "easeOut" }
-                   }}
-                   initial={{ opacity: 0, y: 50, scale: 0.9 }}
-                   whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                   transition={{ 
-                     duration: 0.6, 
-                     delay: idx * 0.1,
-                     ease: "easeOut" 
-                   }}
-                   viewport={{ once: true }}
-                 >
-                   <div className="relative overflow-hidden">
-                     <motion.div
-                       className="relative w-full h-44 sm:h-48 md:h-40 lg:h-44 overflow-hidden"
-                          onClick={() => handleOpenGallery(galleryUrls, 0)}
-                       whileHover={{ scale: 1.1 }}
-                       transition={{ duration: 0.6 }}
-                     >
-                          {imageError[option.image] ? (
-                         <ImageFallback className="w-full h-full" />
-                       ) : (
-                         <img
-                              src={option.image}
-                           alt={option.name}
-                           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 cursor-zoom-in"
-                           loading="lazy"
-                              onError={() => setImageError(prev => ({ ...prev, [option.image]: true }))}
-                         />
-                       )}
-                     </motion.div>
-                     <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                   </div>
-                   <div className="p-2 sm:p-4 flex flex-col flex-1 bg-white">
-                     <h3 className="text-sm sm:text-base md:text-base font-extrabold mb-1 sm:mb-2 bg-clip-text text-transparent bg-gradient-to-r from-[#1679b1] to-[#f05b2d] tracking-tight">
-                       {option.name}
-                     </h3>
-                     <p className="text-gray-600 mb-2 sm:mb-3 flex-1 text-xs sm:text-sm md:text-sm font-normal">
-                       {option.description}
-                     </p>
-                        {highlights && highlights.length > 0 && (
-                       // show up to 4 tags and a "+N more" indicator when there are extras
-                       (() => {
-                         const displayed = highlights.slice(0, 4);
-                         const extra = Math.max(0, highlights.length - displayed.length);
-                         return (
-                           <ul className="flex flex-wrap gap-2 sm:gap-3 mb-3 sm:mb-4 items-center">
-                             {displayed.map((h, i) => (
-                               <motion.li
-                                 key={i}
-                                 className="bg-blue-50 text-[#3b76ad] text-[11px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full border border-blue-200"
-                                 initial={{ opacity: 0, scale: 0.8 }}
-                                 whileInView={{ opacity: 1, scale: 1 }}
-                                 transition={{ delay: 0.15 + i * 0.08 }}
-                                 viewport={{ once: true }}
-                               >
-                                 {h}
-                               </motion.li>
-                             ))}
-                             {extra > 0 && (
-                               <li className="bg-gray-100 text-gray-600 text-[11px] sm:text-xs font-medium px-2 sm:px-3 py-0.5 sm:py-1 rounded-full border border-gray-200">
-                                 +{extra} more
-                               </li>
-                             )}
-                           </ul>
-                         );
-                       })()
-                     )}
-                     <div className="flex flex-col sm:flex-row gap-2 sm:gap-4 mt-auto flex-nowrap w-full">
-                       <motion.button
-                         className="bg-[#3b76ad] hover:bg-blue-700 text-white px-2 sm:px-3 md:px-4 py-2 sm:py-2 rounded-lg sm:rounded-xl flex-1 flex items-center justify-center gap-1 sm:gap-2 font-semibold shadow-lg text-xs sm:text-sm md:text-sm transition-all min-w-0 whitespace-nowrap"
-                          onClick={(e: React.MouseEvent) => {
-                            e.stopPropagation();
-                            // prefer slug property when provided by API, otherwise fallback to name
-                            const destSlug = (option as any).slug || option.name;
-                            router.push(`/country/${encodeURIComponent(String(destSlug).toLowerCase())}`);
-                          }}
-                         aria-label={`View details for ${option.name}`}
-                         whileHover={{ scale: 1.05 }}
-                         whileTap={{ scale: 0.95 }}
-                         transition={{ duration: 0.2 }}
-                       >
-                         <span className="shrink-0 flex items-center"><FaChevronRight /></span>
-                         <span className="truncate text-xs sm:text-sm">Detail</span>
-                       </motion.button>
-                       <motion.button
-                         className="border-2 border-[#3b76ad] text-[#3b76ad] hover:bg-blue-50 px-2 sm:px-3 md:px-4 py-2 sm:py-2 rounded-lg sm:rounded-xl flex-1 flex items-center justify-center gap-1 sm:gap-2 font-semibold shadow-lg text-xs sm:text-sm md:text-sm transition-all bg-white min-w-0 whitespace-nowrap"
-                         onClick={(e: React.MouseEvent) => {
-                           e.stopPropagation();
-                           handleBookTrip(option);
-                         }}
-                         aria-label={`Book trip to ${option.name}`}
-                         whileHover={{ scale: 1.05 }}
-                         whileTap={{ scale: 0.95 }}
-                         transition={{ duration: 0.2 }}
-                       >
-                         <span className="shrink-0 flex items-center"><FaWhatsapp /></span>
-                         <span className="truncate text-xs sm:text-sm">Book</span>
-                       </motion.button>
-                     </div>
-                   </div>
-                 </motion.div>
-                  );
-                })}
-             </motion.div>
-           </div>
-         </section>
-      </main>
-     
-        {/* Itinerary Modal */}
-      <AnimatePresence>
-        {showItinerary && selectedDestination && (
-          <motion.div
-            className="fixed inset-0 bg-gradient-to-br from-black/20 via-[#1679b1]/10 to-[#f05b2d]/20 backdrop-blur-md flex items-center justify-center p-4 z-50"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShowItinerary(false)}
-          >
-            <motion.div
-              className="relative w-full max-w-4xl mx-auto bg-white/90 backdrop-blur-xl rounded-3xl shadow-2xl overflow-y-auto max-h-[90vh] border border-white/30"
-              initial={{ scale: 0.9, y: 50, opacity: 0 }}
-              animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.9, y: 50, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-              onClick={(e: React.MouseEvent) => e.stopPropagation()}
-            >
-              {/* Close button */}
-              <motion.button
-                className="absolute top-4 right-4 text-[#1679b1] hover:text-[#f05b2d] text-3xl font-bold z-10 bg-white/80 backdrop-blur-sm rounded-full w-10 h-10 flex items-center justify-center shadow-lg border border-white/30"
-                onClick={() => setShowItinerary(false)}
-                aria-label="Close itinerary"
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                transition={{ duration: 0.2 }}
-              >
-                ×
-              </motion.button>
-              {/* Banner */}
-              <div className="relative h-56 md:h-80 w-full overflow-hidden rounded-t-3xl">
-                  {imageError[selectedDestination.image] ? (
-                    <ImageFallback className="w-full h-full" />
-                  ) : (
+              <div className="relative aspect-[16/11] overflow-hidden bg-[#0d2f45]">
+                {banners.length > 0 ? (
+                  banners.map((slide, idx) => (
                     <img
-                        src={selectedDestination.image}
-                      alt={selectedDestination.name}
-                      className="w-full h-full object-cover object-center blur-sm scale-105"
-                        onError={() => setImageError(prev => ({ ...prev, [selectedDestination.image]: true }))}
+                      key={slide.id}
+                      src={slide.imageUrl}
+                      alt={slide.title || slide.destination}
+                      className="absolute inset-0 h-full w-full object-cover transition-opacity duration-300"
+                      style={{
+                        opacity: idx === slideIdx ? 1 : 0,
+                        pointerEvents: idx === slideIdx ? 'auto' : 'none',
+                      }}
                     />
-                  )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#1679b1]/80 via-[#1679b1]/40 to-transparent" />
-                  <div className="absolute inset-0 flex items:end md:items-center md:justify-center px-6 md:px-0 pb-6 md:pb-0">
-                  <div className="max-w-3xl w-full mx-auto">
-                    <motion.h2 
-                      className="text-3xl md:text-5xl font-extrabold text-white drop-shadow-2xl mb-3"
-                      initial={{ y: 30, opacity: 0 }}
-                      animate={{ y: 0, opacity: 1 }}
-                      transition={{ delay: 0.2, duration: 0.6 }}
+                  ))
+                ) : (
+                  <div className="flex h-full items-center justify-center text-sm text-white/70">
+                    {loading ? 'Loading featured journeys...' : 'Add hero slides in Admin → Banners'}
+                  </div>
+                )}
+
+                {banners.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSlideIdx((prev) => (prev - 1 + banners.length) % banners.length)}
+                      className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-[#181c1c] shadow-sm hover:bg-white"
+                      aria-label="Previous banner"
                     >
-                      {selectedDestination.name}
-                    </motion.h2>
-                    <motion.div 
-                      className="flex items-center gap-2 text-white/90 mb-2"
-                      initial={{ y: 20, opacity: 0 }}
-                      animate={{ y: 0, opacity: 1 }}
-                      transition={{ delay: 0.4, duration: 0.6 }}
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSlideIdx((prev) => (prev + 1) % banners.length)}
+                      className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-[#181c1c] shadow-sm hover:bg-white"
+                      aria-label="Next banner"
                     >
-                      <svg className="w-5 h-5 mr-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                        <span className="text-lg font-medium">{selectedDestination.name}</span>
-                    </motion.div>
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+
+                {activeSlide && (
+                  <div
+                    className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4"
+                    style={{ background: 'linear-gradient(to top, rgba(13,47,69,0.84), rgba(13,47,69,0))' }}
+                  >
+                    <div className="min-w-0 text-white">
+                      <span
+                        className="mb-1 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-white"
+                        style={{ backgroundColor: 'var(--brand-orange)' }}
+                      >
+                        {activeSlide.destination}
+                      </span>
+                      {activeSlide.fact && (
+                        <p className="truncate text-xs font-medium text-white/95 sm:text-sm">{activeSlide.fact}</p>
+                      )}
+                    </div>
+                    {banners.length > 1 && (
+                      <div className="flex shrink-0 items-center gap-1.5 pb-1">
+                        {banners.map((s, idx) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setSlideIdx(idx)}
+                            aria-label={`Go to slide ${idx + 1}`}
+                            className={`h-2 rounded-full transition-all duration-200 ${
+                              idx === slideIdx ? 'w-6 bg-white' : 'w-2 bg-white/50 hover:bg-white/80'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 border-t p-4 sm:p-5"
+                style={{ borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center gap-3">
+                  <img src="/img/jojo_smiling.png" alt="Jojo mascot" className="h-12 w-10 shrink-0 object-contain" />
+                  <div>
+                    <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Direct Travel Advisors</p>
+                    <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
+                      Personal consultation via WhatsApp or email.
+                    </p>
                   </div>
                 </div>
-              </div>
-                {/* Info & Content */}
-              <div className="max-w-4xl mx-auto flex flex-col gap-8 mt-8 px-6 pb-8">
-                <motion.div 
-                  className="w-full"
-                  initial={{ y: 30, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 1.0, duration: 0.6 }}
+                <a
+                  href="tel:+6281553548899"
+                  className="tabular-nums text-sm font-bold underline"
+                  style={{ color: 'var(--brand-blue-dark)' }}
                 >
-                  <h3 className="text-3xl font-bold bg-gradient-to-r from-[#1679b1] to-[#f05b2d] bg-clip-text text-transparent mb-6">Enjoy the Adventure</h3>
-                  <p className="text-gray-700 mb-8 text-lg font-light leading-relaxed">{selectedDestination.description}</p>
-                  {selectedDestination.highlights && (
-                    <ul className="flex flex-wrap gap-3 mb-8">
-                        {normalizeToArray(selectedDestination.highlights || []).map((h: string, i: number) => (
-                        <motion.li 
-                          key={i} 
-                          className="bg-gradient-to-r from-[#1679b1]/20 to-[#f05b2d]/20 text-[#1679b1] text-base font-medium px-5 py-3 rounded-full border border-[#1679b1]/30 backdrop-blur-sm shadow-sm"
-                          initial={{ opacity: 0, scale: 0.8 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ delay: 1.2 + i * 0.1, duration: 0.4 }}
+                  +62 815-5354-8899
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* CORE SERVICES */}
+      <section className="border-y bg-white" style={{ borderColor: 'var(--border)' }}>
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-10 sm:px-6 md:grid-cols-3 lg:gap-8 lg:px-8">
+          <div className="scroll-reveal interactive-card flex flex-col justify-between gap-4 rounded-xl p-5">
+            <div className="space-y-2">
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-lg"
+                style={{ backgroundColor: 'var(--brand-blue-soft)', color: 'var(--brand-blue-dark)' }}
+              >
+                <FileCheck2 className="h-5 w-5" />
+              </div>
+              <h2 className="font-display text-xl font-bold">Visa Assistance</h2>
+              <p className="prose-pretty text-sm" style={{ color: 'var(--ink-muted)' }}>
+                Check available visa requirements, processing times, and document checklists.
+              </p>
+            </div>
+            <Link
+              href="/visa"
+              className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold"
+              style={{ color: 'var(--brand-blue-dark)' }}
+            >
+              <span>View Visa Services</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <div className="scroll-reveal interactive-card flex flex-col justify-between gap-4 rounded-xl p-5">
+            <div className="space-y-2">
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-lg"
+                style={{ backgroundColor: 'var(--brand-orange-soft)', color: 'var(--brand-orange-dark)' }}
+              >
+                <Building2 className="h-5 w-5" />
+              </div>
+              <h2 className="font-display text-xl font-bold">Curated Hotels</h2>
+              <p className="prose-pretty text-sm" style={{ color: 'var(--ink-muted)' }}>
+                Discover and reserve vetted accommodations worldwide matched to your route.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHotelOpen(true)}
+              className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold"
+              style={{ color: 'var(--brand-orange-dark)' }}
+            >
+              <span>Request Hotel Rates</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="scroll-reveal interactive-card flex flex-col justify-between gap-4 rounded-xl p-5">
+            <div className="space-y-2">
+              <div
+                className="flex h-10 w-10 items-center justify-center rounded-lg"
+                style={{ backgroundColor: 'var(--brand-green-soft)', color: 'var(--brand-green)' }}
+              >
+                <Compass className="h-5 w-5" />
+              </div>
+              <h2 className="font-display text-xl font-bold">Custom Order</h2>
+              <p className="prose-pretty text-sm" style={{ color: 'var(--ink-muted)' }}>
+                Request a tailored itinerary—we design a private or group package just for you.
+              </p>
+            </div>
+            <a
+              href={waLink('Hello Jalan Overseas, I would like to request a custom tailored itinerary.')}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold"
+              style={{ color: 'var(--ink)' }}
+            >
+              <span>Request Custom Order</span>
+              <ArrowRight className="h-4 w-4" />
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* SPECIAL PROMOTIONS (POSTER-FIRST FROM /api/promotions) */}
+      {promotions.length > 0 && (
+        <section id="promotions" className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
+          <div className="mb-8 flex items-center gap-4">
+            <img
+              src="/img/jojo_surprised.png"
+              alt="Jojo excited mascot"
+              className="jojo-float-alt jojo-float-badge hidden h-16 w-14 shrink-0 object-contain sm:block"
+            />
+            <div>
+              <h2 className="font-display section-title font-bold">Special Promotions</h2>
+              <p className="prose-pretty mt-1 text-base" style={{ color: 'var(--ink-muted)' }}>
+                Click any promotional poster to inspect full details and book directly via WhatsApp.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:gap-8">
+            {promotions.map((promo) => (
+              <article
+                key={promo.id}
+                className="scroll-reveal interactive-card flex flex-col overflow-hidden rounded-2xl"
+              >
+                <button
+                  type="button"
+                  onClick={() => setActivePromo(promo)}
+                  className="block w-full bg-[#edf4f9] text-left focus:outline-none"
+                  aria-label={`Open promo poster ${promo.title || ''}`}
+                >
+                  <img
+                    src={promo.imageUrl}
+                    alt={promo.title || 'Special Promotion Poster'}
+                    className="block aspect-[16/10] w-full object-cover"
+                  />
+                </button>
+                <div className="flex flex-1 flex-col justify-between gap-4 p-6">
+                  <div>
+                    <h3 className="font-display text-2xl font-bold">{promo.title || 'Special Promotion'}</h3>
+                    {promo.description && (
+                      <p className="prose-pretty mt-1.5 text-sm" style={{ color: 'var(--ink-muted)' }}>
+                        {promo.description}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2.5 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+                    <button
+                      type="button"
+                      onClick={() => setActivePromo(promo)}
+                      className="btn-primary rounded-lg px-4 py-2 text-sm font-semibold"
+                    >
+                      View Promo Poster
+                    </button>
+                    <a
+                      href={waLink(`Hello Jalan Overseas, I am interested in the ${promo.title || 'special'} promotion.`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-outline rounded-lg px-4 py-2 text-sm font-semibold"
+                    >
+                      Inquire on WhatsApp
+                    </a>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* POPULAR DESTINATIONS (FROM /api/destinations) */}
+      <section id="destinations" className="border-t bg-white" style={{ borderColor: 'var(--border)' }}>
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
+          <div className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end">
+            <div>
+              <h2 className="font-display section-title font-bold">Popular Destinations</h2>
+              <p className="prose-pretty mt-1 text-base" style={{ color: 'var(--ink-muted)' }}>
+                Explore curated countries, itineraries, and highlights managed by Jalan Overseas.
+              </p>
+            </div>
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="btn-outline w-fit rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+              >
+                Clear search: &ldquo;{searchQuery}&rdquo;
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {filteredDestinations.map((dest) => {
+              const highlights = normalizeHighlights(dest.highlights);
+              return (
+                <article
+                  key={dest.id}
+                  className="interactive-card flex flex-col overflow-hidden rounded-2xl"
+                >
+                  <img
+                    src={dest.imageUrl}
+                    alt={dest.name}
+                    className="block aspect-[4/3] w-full object-cover"
+                  />
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+                    <div className="space-y-2">
+                      {dest.badge && (
+                        <span
+                          className="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                          style={{ backgroundColor: 'var(--brand-blue-soft)', color: 'var(--brand-blue-dark)' }}
                         >
-                          {h}
-                        </motion.li>
-                      ))}
-                    </ul>
-                  )}
-                  <h4 className="text-2xl font-bold bg-gradient-to-r from-[#1679b1] to-[#f05b2d] bg-clip-text text-transparent mb-6">Itinerary</h4>
-                  <div className="space-y-6">
-                      {(selectedDestination.itineraries || []).map((itinerary: CountryItinerary, idx: number) => (
-                      <motion.div 
-                        key={itinerary.id} 
-                        className="border border-white/30 rounded-2xl p-6 bg-white/50 backdrop-blur-sm shadow-lg"
-                        initial={{ y: 30, opacity: 0 }}
-                        animate={{ y: 0, opacity: 1 }}
-                        transition={{ delay: 1.4 + idx * 0.2, duration: 0.6 }}
-                      >
-                        <h5 className="text-xl font-bold text-[#1679b1] mb-4">{itinerary.name}</h5>
-                        <p className="text-gray-600 mb-4">{itinerary.description}</p>
-                        <ul className="space-y-3 mb-4">
-                            {(itinerary.days || []).map((day: ItineraryDay, activityIdx: number) => {
-                              const activities: string[] = Array.isArray(day.activities) ? day.activities : normalizeToArray(day.activities as unknown);
-                              return (
-                                <motion.li 
-                                  key={activityIdx} 
-                                  className="flex items-start text-gray-700"
-                                  initial={{ x: -20, opacity: 0 }}
-                                  animate={{ x: 0, opacity: 1 }}
-                                  transition={{ delay: 1.6 + activityIdx * 0.1, duration: 0.4 }}
-                                >
-                                  <svg className="h-5 w-5 text-[#1679b1] mr-3 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
-                                  <span className="font-medium">{activities[0] || ''}</span>
-                                </motion.li>
-                              );
-                            })}
-                        </ul>
-                        <div className="flex flex-col sm:flex-row gap-2 sm:gap-4 mb-4">
-                          <div className="flex-1">
-                            <div className="text-xs text-gray-500 font-medium">City</div>
-                            <div className="font-bold text-[#1679b1]">{itinerary.city}</div>
-                          </div>
-                          <div className="flex-1">
-                            <div className="text-xs text-gray-500 font-medium">Duration</div>
-                            <div className="font-bold text-[#1679b1]">{itinerary.duration}</div>
-                          </div>
-                          <div className="flex-1">
-                            <div className="text-xs text-gray-500 font-medium">Price</div>
-                            <div className="font-bold text-[#1679b1]">{itinerary.price}</div>
-                          </div>
+                          {dest.badge}
+                        </span>
+                      )}
+                      <h3 className="font-display text-2xl font-bold">{dest.name}</h3>
+                      <p className="prose-pretty line-clamp-3 text-sm" style={{ color: 'var(--ink-muted)' }}>
+                        {dest.description}
+                      </p>
+                      {highlights.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {highlights.slice(0, 4).map((h) => (
+                            <span
+                              key={h}
+                              className="rounded-md px-2.5 py-1 text-xs"
+                              style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--ink)' }}
+                            >
+                              {h}
+                            </span>
+                          ))}
+                          {highlights.length > 4 && (
+                            <span className="tabular-nums px-2 py-1 text-xs" style={{ color: 'var(--ink-muted)' }}>
+                              +{highlights.length - 4} more
+                            </span>
+                          )}
                         </div>
-                        {itinerary.highlights && (
-                          <ul className="flex flex-wrap gap-2 sm:gap-3 mb-4 sm:mb-6">
-                              {normalizeToArray(itinerary.highlights || []).map((h: string, i: number) => (
-                              <motion.li 
-                                key={i} 
-                                className="bg-blue-50 text-blue-600 text-xs sm:text-sm font-medium px-2 sm:px-4 py-1 sm:py-2 rounded-full border border-blue-200"
-                                initial={{ opacity: 0, scale: 0.8 }}
-                                whileInView={{ opacity: 1, scale: 1 }}
-                                transition={{ delay: 0.2 + i * 0.1 }}
-                                viewport={{ once: true }}
-                              >
-                                {h}
-                              </motion.li>
-                            ))}
-                          </ul>
-                        )}
-                      </motion.div>
-                    ))}
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2.5 border-t pt-3" style={{ borderColor: 'var(--border)' }}>
+                      <Link
+                        href={`/country/${slugifyCountry(dest.name)}`}
+                        className="btn-primary flex-1 rounded-lg px-3.5 py-2 text-center text-sm font-semibold"
+                      >
+                        Detail
+                      </Link>
+                      <a
+                        href={waLink(`Hello Jalan Overseas, I want to book a trip to ${dest.name}.`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-outline rounded-lg px-3.5 py-2 text-sm font-semibold"
+                      >
+                        Book
+                      </a>
+                    </div>
                   </div>
-                </motion.div>
-                {/* Booking Card */}
-                <motion.div 
-                  className="w-full bg-gradient-to-br from-white/80 to-blue-50/80 rounded-3xl shadow-2xl p-8 flex flex-col items-center border border-white/30 backdrop-blur-xl mt-8"
-                  initial={{ y: 50, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 2.0, duration: 0.8 }}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* CONCIERGE CTA BAND */}
+      <section style={{ backgroundColor: 'var(--surface-deep)', color: '#ffffff' }}>
+        <div className="scroll-reveal mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-16">
+          <div className="flex items-start gap-5 lg:col-span-7">
+            <img
+              src="/img/jojo_smiling.png"
+              alt="Jojo mascot"
+              className="jojo-float jojo-float-badge hidden h-20 w-16 shrink-0 rounded-xl bg-white p-1.5 object-contain sm:block"
+            />
+            <div className="space-y-3">
+              <h2 className="font-display section-title font-bold text-white">
+                Planning a family holiday, honeymoon, or group trip?
+              </h2>
+              <p className="prose-pretty text-base text-white/80">
+                Share your destination, travel month, and pace—our advisors prepare a tailored itinerary with hotels, transfers, and visa timelines.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3 lg:col-span-5 lg:justify-end">
+            <a
+              href={waLink('Hello Jalan Overseas, I would like a custom itinerary quote.')}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-accent inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Chat on WhatsApp</span>
+            </a>
+            <Link
+              href="/visa"
+              className="rounded-lg border border-white/30 px-5 py-3 text-sm font-semibold text-white hover:bg-white/10"
+            >
+              Check Visa Services
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* PROMO POSTER LIGHTBOX MODAL */}
+      {activePromo && (
+        <div
+          onClick={() => setActivePromo(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-white"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <div
+              className="flex items-center justify-between gap-4 border-b px-5 py-4"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <div>
+                <p className="text-xs font-semibold" style={{ color: 'var(--brand-orange-dark)' }}>
+                  Special Promotion Poster
+                </p>
+                <h2 className="font-display text-xl font-bold">{activePromo.title || 'Promotion'}</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePromo(null)}
+                className="btn-outline flex h-9 w-9 items-center justify-center rounded-lg"
+                aria-label="Close poster"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 overflow-y-auto p-5">
+              <img
+                src={activePromo.imageUrl}
+                alt={activePromo.title || 'Promo Poster'}
+                className="mx-auto max-h-[60vh] w-full rounded-xl object-contain"
+              />
+              {activePromo.description && (
+                <p className="prose-pretty text-sm" style={{ color: 'var(--ink-muted)' }}>
+                  {activePromo.description}
+                </p>
+              )}
+            </div>
+            <div
+              className="flex justify-end gap-2.5 border-t px-5 py-4"
+              style={{ borderColor: 'var(--border)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setActivePromo(null)}
+                className="btn-outline rounded-lg px-4 py-2 text-sm font-semibold"
+              >
+                Close
+              </button>
+              <a
+                href={waLink(`Hello Jalan Overseas, I want to book the ${activePromo.title || 'special'} promotion.`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary inline-flex items-center gap-2 rounded-lg px-5 py-2 text-sm font-semibold"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Book via WhatsApp</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HOTEL CONCIERGE MODAL */}
+      {hotelOpen && (
+        <div
+          onClick={() => setHotelOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg space-y-4 rounded-2xl border bg-white p-6"
+            style={{ borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl font-bold">Hotel Concierge Request</h2>
+                <p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
+                  Tell us where you&apos;re staying and we&apos;ll send partner hotel rates on WhatsApp.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHotelOpen(false)}
+                className="btn-outline flex h-9 w-9 items-center justify-center rounded-lg"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const msg = `Hello Jalan Overseas, I would like hotel rates:\n- Destination: ${hotelCity}\n- Stay: ${hotelNights} nights, ${hotelRooms} room(s)\n- Category: ${hotelTier}`;
+                window.open(waLink(msg), '_blank', 'noopener,noreferrer');
+                setHotelOpen(false);
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className="mb-1 block text-sm font-semibold">City or Country</label>
+                <input
+                  required
+                  value={hotelCity}
+                  onChange={(e) => setHotelCity(e.target.value)}
+                  placeholder="e.g. Seoul, Dubai, Hanoi"
+                  className="w-full rounded-lg border px-3.5 py-2.5 text-base sm:text-sm"
+                  style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-sm font-semibold">Nights</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={hotelNights}
+                    onChange={(e) => setHotelNights(e.target.value)}
+                    className="tabular-nums w-full rounded-lg border px-3.5 py-2.5 text-base sm:text-sm"
+                    style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-semibold">Rooms</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={hotelRooms}
+                    onChange={(e) => setHotelRooms(e.target.value)}
+                    className="tabular-nums w-full rounded-lg border px-3.5 py-2.5 text-base sm:text-sm"
+                    style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold">Category</label>
+                <select
+                  value={hotelTier}
+                  onChange={(e) => setHotelTier(e.target.value)}
+                  className="w-full rounded-lg border px-3.5 py-2.5 text-base sm:text-sm"
+                  style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
                 >
-                  <div className="text-sm text-gray-500 mb-3 flex items-center gap-2 font-medium">
-                    <svg className="w-5 h-5 text-[#1679b1]" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M3 7a4 4 0 014-4h10a4 4 0 014 4v10a4 4 0 01-4 4H7a4 4 0 01-4-4V7z" /></svg>
-                    Starting from
-                  </div>
-                  <div className="mb-6">
-                    <span className="inline-block bg-gradient-to-r from-[#1679b1] to-[#f05b2d] text-white font-extrabold text-4xl px-8 py-3 rounded-full shadow-xl tracking-wide">
-                        {selectedDestination.itineraries?.[0]?.price || "$0"}
-                    </span>
-                  </div>
-                  <motion.button
-                    className="w-full bg-gradient-to-r from-[#1679b1] to-[#f05b2d] hover:from-[#1679b1]/90 hover:to-[#f05b2d]/90 text-white font-bold py-4 rounded-2xl shadow-xl text-xl transition-all mt-2 backdrop-blur-sm border border-white/20"
-                    onClick={(e: React.MouseEvent) => {
-                      e.stopPropagation();
-                      handleBookTrip(selectedDestination);
-                    }}
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                    transition={{ duration: 0.2 }}
-                  >
-                    Book Now
-                  </motion.button>
-                </motion.div>
+                  <option value="4-Star Central Hotel">4-Star Central Hotel</option>
+                  <option value="5-Star Luxury / Resort">5-Star Luxury / Resort</option>
+                  <option value="Family Suite / Connecting Rooms">Family Suite / Connecting Rooms</option>
+                </select>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-        {/* Gallery Lightbox */}
-      {galleryOpen && (
-        <motion.div
-          className="fixed inset-0 z-[50] flex items-center justify-center bg-gradient-to-br from-black/30 via-[#1679b1]/20 to-[#f05b2d]/30 backdrop-blur-md"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={() => setGalleryOpen(false)}
-        >
-          <motion.div
-            className="relative max-w-4xl w-full mx-4 bg-white/90 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden flex flex-col items-center border-2 border-white/30"
-            initial={{ scale: 0.9, y: 50, opacity: 0 }}
-            animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.9, y: 50, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-            onClick={(e: React.MouseEvent) => e.stopPropagation()}
-          >
-            <motion.button
-              className="absolute top-4 right-4 text-[#1679b1] hover:text-[#f05b2d] text-3xl font-bold z-10 bg-white/80 backdrop-blur-sm rounded-full w-10 h-10 flex items-center justify-center shadow-lg border border-white/30"
-              onClick={() => setGalleryOpen(false)}
-              aria-label="Close gallery"
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.9 }}
-              transition={{ duration: 0.2 }}
-            >
-              ×
-            </motion.button>
-            <div className="flex items-center justify-center w-full h-[60vh] sm:h-[500px] bg-gradient-to-br from-[#1679b1]/10 to-[#f05b2d]/10">
-              <motion.div
-                key={galleryImages[galleryIndex]}
-                className="relative w-full h-full max-h-[480px]"
-                initial={{ opacity: 0, scale: 1.05 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.6, ease: "easeInOut" }}
-              >
-                {imageError[galleryImages[galleryIndex]] ? (
-                  <ImageFallback className="w-full h-full rounded-2xl" />
-                ) : (
-                  <img
-                    src={galleryImages[galleryIndex]}
-                    alt="Gallery image"
-                    className="w-full h-full object-contain rounded-2xl shadow-2xl"
-                    loading="lazy"
-                    onError={() => setImageError(prev => ({ ...prev, [galleryImages[galleryIndex]]: true }))}
-                  />
-                )}
-              </motion.div>
-            </div>
-            <div className="flex justify-between items-center w-full px-8 py-6 bg-white/80 backdrop-blur-xl border-t border-white/30">
-              <motion.button
-                className="text-[#1679b1] hover:text-[#f05b2d] text-3xl font-bold px-4 py-2 bg-white/60 backdrop-blur-sm rounded-full shadow-lg border border-white/30"
-                onClick={() => setGalleryIndex((galleryIndex - 1 + galleryImages.length) % galleryImages.length)}
-                aria-label="Previous image"
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                transition={{ duration: 0.2 }}
-              >
-                ‹
-              </motion.button>
-              <div className="flex gap-3">
-                {galleryImages.map((img, idx) => (
-                  <motion.button
-                    key={img}
-                    className={`w-4 h-4 rounded-full border-2 transition-all duration-300 ${
-                      idx === galleryIndex 
-                        ? 'bg-gradient-to-r from-[#1679b1] to-[#f05b2d] border-[#1679b1] shadow-lg' 
-                        : 'bg-white/60 border-[#1679b1]/30 hover:border-[#1679b1]'
-                    }`}
-                    onClick={() => setGalleryIndex(idx)}
-                    aria-label={`Go to image ${idx + 1}`}
-                    whileHover={{ scale: 1.2 }}
-                    whileTap={{ scale: 0.9 }}
-                    transition={{ duration: 0.2 }}
-                  />
-                ))}
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setHotelOpen(false)}
+                  className="btn-outline rounded-lg px-4 py-2 text-sm font-semibold"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary rounded-lg px-5 py-2 text-sm font-semibold">
+                  Open in WhatsApp
+                </button>
               </div>
-              <motion.button
-                className="text-[#1679b1] hover:text-[#f05b2d] text-3xl font-bold px-4 py-2 bg-white/60 backdrop-blur-sm rounded-full shadow-lg border border-white/30"
-                onClick={() => setGalleryIndex((galleryIndex + 1) % galleryImages.length)}
-                aria-label="Next image"
-                whileHover={{ scale: 1.1 }}
-                whileTap={{ scale: 0.9 }}
-                transition={{ duration: 0.2 }}
-              >
-                ›
-              </motion.button>
-            </div>
-          </motion.div>
-        </motion.div>
+            </form>
+          </div>
+        </div>
       )}
-
-      {/* Promo Modal */}
-      {promoModalOpen && (
-        <motion.div
-          className="fixed inset-0 z-[50] flex items-center justify-center bg-gradient-to-br from-black/30 via-[#1679b1]/20 to-[#f05b2d]/30 backdrop-blur-md"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={() => setPromoModalOpen(false)}
-        >
-          <motion.div
-            className="relative max-w-5xl w-full mx-4 bg-white/90 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden flex flex-col items-center border-2 border-white/30"
-            initial={{ scale: 0.9, y: 50, opacity: 0 }}
-            animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.9, y: 50, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 25 }}
-            onClick={(e: React.MouseEvent) => e.stopPropagation()}
-          >
-            <motion.button
-              className="absolute top-4 right-4 text-[#1679b1] hover:text-[#f05b2d] text-3xl font-bold z-10 bg-white/80 backdrop-blur-sm rounded-full w-10 h-10 flex items-center justify-center shadow-lg border border-white/30"
-              onClick={() => setPromoModalOpen(false)}
-              aria-label="Close promo modal"
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.9 }}
-              transition={{ duration: 0.2 }}
-            >
-              ×
-            </motion.button>
-            <div className="flex items-center justify-center w-full h-[70vh] sm:h-[600px] bg-gradient-to-br from-[#1679b1]/10 to-[#f05b2d]/10">
-              <motion.div
-                key={selectedPromoImage}
-                className="relative w-full h-full max-h-[580px]"
-                initial={{ opacity: 0, scale: 1.05 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: 0.6, ease: "easeInOut" }}
-              >
-                {imageError[selectedPromoImage] ? (
-                  <ImageFallback className="w-full h-full rounded-2xl" />
-                ) : (
-                  <img
-                    src={selectedPromoImage}
-                    alt="Promotion image"
-                    className="w-full h-full object-contain rounded-2xl shadow-2xl"
-                    loading="lazy"
-                    onError={() => setImageError(prev => ({ ...prev, [selectedPromoImage]: true }))}
-                  />
-                )}
-              </motion.div>
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </div>
-  </>
-);
-};
-export default TravelApp;
+    </main>
+  );
+}

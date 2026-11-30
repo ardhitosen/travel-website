@@ -1,305 +1,372 @@
-"use client"
-import React, { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { FaSearch, FaCheckCircle, FaClock, FaFileAlt, FaGlobe } from "react-icons/fa";
-// removed unused useRouter import
-// using native <img> to avoid Next image optimizer for same-origin uploads
+'use client';
 
-interface VisaService {
-  id: string;
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Clock,
+  FileText,
+  MessageCircle,
+  Search,
+  ShieldCheck,
+} from 'lucide-react';
+
+interface RawVisa {
+  id: number | string;
   name: string;
-  country: string;
-  category: string;
-  processingTime: string;
-  validity: string;
-  requirements: string[];
-  documents: string[];
-  price: string;
-  description: string;
-  image: string;
+  description?: string;
+  duration?: string;
+  processingTime?: string;
+  price?: string;
+  validity?: string;
+  destination?: string;
+  country?: string;
+  category?: string;
+  imageUrl?: string | null;
+  image?: string | null;
+  requirements?: string[] | string;
+  documents?: string[] | string;
   isPopular?: boolean;
   isExpress?: boolean;
 }
 
-const VisaPage = () => {
-  // router not used here; removed
-  const [searchTerm, setSearchTerm] = useState("");
-  
+const WHATSAPP_NUMBER = '6281553548899';
 
-  const [visaServices, setVisaServices] = useState<VisaService[]>([]);
+function waLink(msg: string) {
+  return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+}
+
+function toList(raw: string[] | string | null | undefined): string[] {
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  if (typeof raw === 'string') {
+    try {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) return p.map(String).filter(Boolean);
+    } catch {
+      return raw.split(',').map((s) => s.trim()).filter(Boolean);
+    }
+  }
+  return [];
+}
+
+export default function VisaPage() {
+  const [visas, setVisas] = useState<RawVisa[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState('All');
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    let mounted = true;
-    setLoading(true);
+    let active = true;
     fetch('/api/visa')
-      .then((res) => res.json())
+      .then((r) => (r.ok ? r.json() : []))
       .then((data) => {
-        if (!mounted) return;
-        // Normalize returned data to the VisaService shape
-        const toStr = (x: unknown) => (typeof x === 'string' ? x : (typeof x === 'number' ? String(x) : ''));
-        const toStrArr = (x: unknown) => {
-          if (Array.isArray(x)) return x.filter((s) => typeof s === 'string') as string[];
-          if (typeof x === 'string') return x.split(',').map(s => s.trim()).filter(Boolean);
-          return [] as string[];
-        };
-
-        const normalized: VisaService[] = (data || []).map((v: unknown) => {
-          const obj = v as Record<string, unknown>;
-          const id = toStr(obj.id ?? obj.slug ?? obj.name) || String(Math.random());
-          const countryVal = obj.country ?? obj.destination ?? obj.location;
-          let country = '';
-          if (typeof countryVal === 'string') country = countryVal;
-          else if (countryVal && typeof countryVal === 'object') {
-            const cv = countryVal as Record<string, unknown>;
-            country = typeof cv.country === 'string' ? cv.country : (typeof cv.name === 'string' ? cv.name : '');
-          }
-          return {
-            id: id,
-            name: toStr(obj.name ?? obj.title),
-            country,
-            category: toStr(obj.category ?? obj.type) || 'General',
-            processingTime: toStr(obj.processingTime ?? obj.processing ?? obj.processing_time),
-            validity: toStr(obj.validity),
-            requirements: toStrArr(obj.requirements),
-            documents: toStrArr(obj.documents),
-            price: obj.price ? String(obj.price) : (obj.fee ? String(obj.fee) : ''),
-            description: toStr(obj.description ?? obj.summary),
-            image: toStr(obj.imageUrl ?? obj.image),
-            isPopular: !!obj.isPopular,
-            isExpress: !!obj.isExpress
-          } as VisaService;
-        });
-
-        setVisaServices(normalized);
+        if (!active) return;
+        const list: RawVisa[] = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.visas)
+            ? data.visas
+            : [];
+        setVisas(list);
+        if (list[0]) setExpandedIds(new Set([String(list[0].id)]));
       })
-      .catch((err) => {
-        console.error('Failed to load visas from /api/visa', err);
-        setVisaServices([]);
-      })
-      .finally(() => setLoading(false));
-
-    return () => { mounted = false };
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  
+  const countries = useMemo(() => {
+    const set = new Set<string>();
+    visas.forEach((v) => {
+      const c = (v.destination || v.country || '').trim();
+      if (c) set.add(c);
+    });
+    return ['All', ...Array.from(set)];
+  }, [visas]);
 
-  const filteredVisaServices = visaServices.filter(service => {
-    const term = searchTerm.trim().toLowerCase();
-    return term === '' || service.name.toLowerCase().includes(term) || service.country.toLowerCase().includes(term);
-  });
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return visas.filter((v) => {
+      const dest = (v.destination || v.country || '').trim();
+      const matchCountry = selectedCountry === 'All' || dest === selectedCountry;
+      const matchQuery =
+        !q ||
+        v.name.toLowerCase().includes(q) ||
+        dest.toLowerCase().includes(q) ||
+        (v.description || '').toLowerCase().includes(q) ||
+        (v.category || '').toLowerCase().includes(q);
+      return matchCountry && matchQuery;
+    });
+  }, [visas, searchTerm, selectedCountry]);
 
-  const handleBookVisa = (visa: VisaService) => {
-    const message = `Hello, I want to apply for ${visa.name} for ${visa.country}.`;
-    const whatsappUrl = `https://wa.me/6281553548899?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, "_blank");
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center text-gray-600">Loading visa services…</div>
-      </div>
-    );
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-50">
-      {/* Header */}
+    <main className="min-h-screen pb-16" style={{ backgroundColor: 'var(--bg)' }}>
+      {/* Header Band */}
+      <section className="border-b bg-white" style={{ borderColor: 'var(--border)' }}>
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+          <Link
+            href="/"
+            className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold"
+            style={{ color: 'var(--brand-blue-dark)' }}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Back to Home</span>
+          </Link>
 
-      <main className="max-w-7xl mx-auto px-4 py-8">
-        {/* Hero Section */}
-        <motion.div 
-          className="text-center mb-12"
-          initial={{ y: 30, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.8 }}
-        >
-          <h1 className="text-4xl md:text-6xl font-bold text-gray-800 mb-6">
-            Visa Services
-          </h1>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto leading-relaxed">
-            Visa & Document Submission Assistance
-          </p>
-        </motion.div>
+          <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+            <div className="flex items-start gap-4">
+              <img
+                src="/img/jojo_holiday.png"
+                alt="Jojo mascot"
+                className="jojo-float jojo-float-badge hidden h-18 w-14 shrink-0 object-contain sm:block"
+              />
+              <div>
+                <div
+                  className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--brand-blue-soft)', color: 'var(--brand-blue-dark)' }}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span>Guided Document &amp; Embassy Assistance</span>
+                </div>
+                <h1 className="font-display section-title font-bold">Visa Services Directory</h1>
+                <p className="prose-pretty mt-2 text-base" style={{ color: 'var(--ink-muted)' }}>
+                  Review processing times, validity, and required documents for each destination before you apply.
+                </p>
+              </div>
+            </div>
 
-        {/* Search and Filter Section */}
-        <motion.div 
-          className="bg-white rounded-2xl shadow-lg p-6 mb-8"
-          initial={{ y: 30, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.8, delay: 0.2 }}
-        >
-          <div className="flex">
-            <div className="flex-1 relative">
-              <FaSearch className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-900" />
+            <div className="relative w-full lg:w-80">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2"
+                style={{ color: 'var(--ink-muted)' }}
+              />
               <input
                 type="text"
-                placeholder="Search visa services or country..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-white border border-gray-200 rounded-2xl shadow-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                placeholder="Search country or visa type..."
+                className="w-full rounded-lg border py-2.5 pr-3 pl-10 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1478b0]"
+                style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
               />
             </div>
           </div>
-        </motion.div>
+        </div>
+      </section>
 
-        {/* Visa Services Grid */}
-        <motion.div 
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-          initial="hidden"
-          animate="visible"
-          variants={{
-            visible: {
-              transition: {
-                staggerChildren: 0.1
-              }
-            }
-          }}
-        >
-          {filteredVisaServices.map((visa) => (
-            <motion.div
-              key={visa.id}
-              className="bg-white rounded-2xl shadow-lg overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col"
-              variants={{
-                hidden: { opacity: 0, y: 30 },
-                visible: { opacity: 1, y: 0 }
-              }}
-              whileHover={{ y: -5, scale: 1.02 }}
-            >
-              {/* Visa Image */}
-              <div className="relative h-48 overflow-hidden">
-                <img
-                  src={visa.image}
-                  alt={visa.name}
-                  className="w-full h-full object-cover"
-                  loading="lazy"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
-                
-                {/* Badges */}
-                <div className="absolute top-4 left-4 flex gap-2">
-                  {visa.isPopular && (
-                    <span className="bg-red-500 text-white text-xs px-2 py-1 rounded-full font-medium">
-                      Popular
-                    </span>
-                  )}
-                  {visa.isExpress && (
-                    <span className="bg-green-500 text-white text-xs px-2 py-1 rounded-full font-medium">
-                      Express
-                    </span>
-                  )}
-                </div>
-
-                {/* Price */}
-                <div className="absolute top-4 right-4">
-                  <span className="bg-white/90 backdrop-blur-sm text-gray-800 font-bold px-3 py-1 rounded-full text-sm">
-                    {visa.price}
-                  </span>
-                </div>
-              </div>
-
-              {/* Visa Content */}
-              <div className="p-6 flex flex-col flex-1">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-xl font-bold text-gray-800">{visa.name}</h3>
-                  <span className="text-sm text-gray-500 bg-gray-100 px-2 py-1 rounded-full">
-                    {visa.category}
-                  </span>
-                </div>
-
-                <p className="text-gray-600 mb-4">{visa.description}</p>
-
-                {/* Country */}
-                <div className="flex items-center gap-2 mb-4">
-                  <FaGlobe className="text-blue-500" />
-                  <span className="text-gray-700 font-medium">{visa.country || '—'}</span>
-                </div>
-
-                {/* Processing Time */}
-                <div className="flex items-center gap-2 mb-4">
-                  <FaClock className="text-green-500" />
-                  <span className="text-gray-700 text-sm">
-                    Processing: {visa.processingTime}
-                  </span>
-                </div>
-
-                {/* Validity */}
-                <div className="flex items-center gap-2 mb-4">
-                  <FaFileAlt className="text-purple-500" />
-                  <span className="text-gray-700 text-sm">
-                    Validity: {visa.validity}
-                  </span>
-                </div>
-
-                {/* Requirements Preview */}
-                <div className="mb-4">
-                  <h4 className="text-sm font-semibold text-gray-700 mb-2">Key Requirements:</h4>
-                  <div className="flex flex-wrap gap-1">
-                    {visa.requirements.slice(0, 3).map((req, idx) => (
-                      <span key={idx} className="text-xs bg-blue-50 text-blue-600 px-2 py-1 rounded-full">
-                        {req}
-                      </span>
-                    ))}
-                    {visa.requirements.length > 3 && (
-                      <span className="text-xs text-gray-500">+{visa.requirements.length - 3} more</span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Action Button */}
-                <motion.button
-                  className="w-full mt-auto bg-gradient-to-r from-[#3b76ad] to-blue-400 text-white font-semibold py-3 px-4 rounded-xl hover:from-blue-700 hover:to-purple-700 transition-all duration-300 flex items-center justify-center gap-2"
-                  onClick={() => handleBookVisa(visa)}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
+      {/* Filters & Results */}
+      <section className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 lg:px-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-2">
+            {countries.map((c) => {
+              const active = c === selectedCountry;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setSelectedCountry(c)}
+                  className="rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--brand-blue)' : 'var(--surface)',
+                    color: active ? '#ffffff' : 'var(--ink-muted)',
+                    borderColor: active ? 'var(--brand-blue)' : 'var(--border)',
+                  }}
                 >
-                  <FaCheckCircle />
-                  Apply Now
-                </motion.button>
-              </div>
-            </motion.div>
-          ))}
-        </motion.div>
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+          <p className="tabular-nums text-sm" style={{ color: 'var(--ink-muted)' }}>
+            {loading ? 'Loading visas...' : `${filtered.length} visa ${filtered.length === 1 ? 'package' : 'packages'}`}
+          </p>
+        </div>
 
-        {/* No Results */}
-        {filteredVisaServices.length === 0 && (
-          <motion.div 
-            className="text-center py-12"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.5 }}
+        {loading ? (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-64 rounded-2xl border bg-white p-6"
+                style={{ borderColor: 'var(--border)' }}
+              />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div
+            className="space-y-3 rounded-2xl border bg-white p-10 text-center"
+            style={{ borderColor: 'var(--border)' }}
           >
-            <div className="text-6xl mb-4">🔍</div>
-            <h3 className="text-xl font-semibold text-gray-700 mb-2">No visa services found</h3>
-            <p className="text-gray-500">Try adjusting your search criteria or filters.</p>
-          </motion.div>
+            <img src="/img/jojo_smiling.png" alt="Jojo mascot" className="mx-auto h-20 w-16 object-contain" />
+            <h2 className="font-display text-xl font-bold">Need a visa for another country?</h2>
+            <p className="mx-auto max-w-md text-sm" style={{ color: 'var(--ink-muted)' }}>
+              Our visa desk handles additional countries on request. Share your destination and passport nationality on WhatsApp.
+            </p>
+            <a
+              href={waLink(`Hello Jalan Overseas, I'd like to check visa requirements for ${searchTerm || 'my upcoming trip'}.`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary mt-2 inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span>Ask Visa Desk on WhatsApp</span>
+            </a>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            {filtered.map((v) => {
+              const idStr = String(v.id);
+              const isOpen = expandedIds.has(idStr);
+              const dest = v.destination || v.country || 'International';
+              const reqs = toList(v.requirements);
+              const docs = toList(v.documents);
+              const img = v.imageUrl || v.image;
+              return (
+                <article
+                  key={idStr}
+                  className="interactive-card flex flex-col justify-between overflow-hidden rounded-2xl"
+                >
+                  <div>
+                    {img && (
+                      <img src={img} alt={v.name} className="block aspect-[16/7] w-full object-cover" />
+                    )}
+                    <div className="space-y-4 p-6">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <span
+                            className="inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                            style={{ backgroundColor: 'var(--brand-blue-soft)', color: 'var(--brand-blue-dark)' }}
+                          >
+                            {dest}
+                          </span>
+                          <h2 className="font-display mt-2 text-2xl font-bold">{v.name}</h2>
+                          {(v.duration || v.validity) && (
+                            <p className="mt-0.5 text-xs font-medium" style={{ color: 'var(--ink-muted)' }}>
+                              {[v.duration, v.validity].filter(Boolean).join(' • ')}
+                            </p>
+                          )}
+                        </div>
+                        {v.price && (
+                          <div className="shrink-0 text-right">
+                            <p className="text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>Starting from</p>
+                            <p className="tabular-nums text-lg font-bold" style={{ color: 'var(--brand-blue-dark)' }}>
+                              {v.price}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {v.description && (
+                        <p className="prose-pretty text-sm" style={{ color: 'var(--ink-muted)' }}>
+                          {v.description}
+                        </p>
+                      )}
+
+                      {v.processingTime && (
+                        <div
+                          className="flex items-center gap-2 rounded-lg px-3.5 py-2.5 text-sm font-medium"
+                          style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--ink)' }}
+                        >
+                          <Clock className="h-4 w-4 shrink-0" style={{ color: 'var(--brand-blue-dark)' }} />
+                          <span>
+                            Processing time: <strong className="tabular-nums">{v.processingTime}</strong>
+                          </span>
+                        </div>
+                      )}
+
+                      {(docs.length > 0 || reqs.length > 0) && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(idStr)}
+                            aria-expanded={isOpen}
+                            className="inline-flex items-center gap-1.5 text-sm font-semibold"
+                            style={{ color: 'var(--brand-blue-dark)' }}
+                          >
+                            <FileText className="h-4 w-4" />
+                            <span>
+                              {isOpen ? 'Hide' : 'View'} requirements &amp; documents ({reqs.length + docs.length})
+                            </span>
+                            <ChevronDown
+                              className={`h-4 w-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+
+                          <div className={`accordion-grid ${isOpen ? 'is-open' : ''}`}>
+                            <div className="accordion-inner">
+                              <div className="mt-3 space-y-3 border-t pt-3 text-sm" style={{ borderColor: 'var(--border)' }}>
+                                {reqs.length > 0 && (
+                                  <div>
+                                    <p className="mb-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--ink)' }}>
+                                      Requirements
+                                    </p>
+                                    <ul className="space-y-1.5" style={{ color: 'var(--ink-muted)' }}>
+                                      {reqs.map((r) => (
+                                        <li key={r} className="flex items-start gap-2">
+                                          <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--brand-green)' }} />
+                                          <span>{r}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {docs.length > 0 && (
+                                  <div>
+                                    <p className="mb-1.5 text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--ink)' }}>
+                                      Required Documents
+                                    </p>
+                                    <ul className="space-y-1.5" style={{ color: 'var(--ink-muted)' }}>
+                                      {docs.map((d) => (
+                                        <li key={d} className="flex items-start gap-2">
+                                          <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--brand-orange)' }} />
+                                          <span>{d}</span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between gap-3 border-t px-6 py-4"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    <span className="text-xs" style={{ color: 'var(--ink-muted)' }}>Direct visa advisor support</span>
+                    <a
+                      href={waLink(`Hello Jalan Overseas, I'd like to apply for ${v.name} (${dest}).`)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Apply via WhatsApp</span>
+                    </a>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         )}
-
-        {/* Contact Section */}
-        <motion.div 
-          className="mt-16 bg-gradient-to-r from-[#3b76ad] to-blue-400 rounded-3xl p-8 text-white text-center"
-          initial={{ y: 30, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.8, delay: 0.4 }}
-        >
-          <h2 className="text-3xl font-bold mb-4">Need advice to complete your trip?</h2>
-          <motion.button
-            className="bg-white text-[#3b76ad] font-bold py-3 px-8 rounded-xl hover:bg-gray-100 transition-colors"
-            onClick={() => {
-              const message = "Hello, I need assistance.";
-              const whatsappUrl = `https://wa.me/6281553548899?text=${encodeURIComponent(message)}`;
-              window.open(whatsappUrl, "_blank");
-            }}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-          >
-            CONTACT US
-          </motion.button>
-        </motion.div>
-      </main>
-    </div>
+      </section>
+    </main>
   );
-};
-
-export default VisaPage; 
+}

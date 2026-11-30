@@ -1,62 +1,107 @@
-"use client"
+'use client';
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from 'next/navigation';
+import { FormEvent, useState } from 'react';
 
-const LoginPage = () => {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+export default function AdminLoginPage() {
   const router = useRouter();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = async (e: React.FormEvent) => {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setLoading(true);
-    setError("");
+    setError('');
+    setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({ email, password }),
       });
       if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        throw new Error(j.error || "Login failed");
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || 'Invalid email or password.');
+        return;
       }
-      router.replace("/admin");
-    } catch (err) {
-      const ex = err as unknown;
-      let msg: string | undefined;
-      if (typeof ex === 'object' && ex !== null && 'message' in ex) {
-  msg = (ex as { message?: unknown }).message as string | undefined;
-      }
-      setError(msg || "Login failed");
+      router.push('/admin');
+    } catch {
+      setError('Unable to reach server. Please try again.');
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <form onSubmit={submit} className="w-full max-w-sm bg-white shadow-lg rounded-xl p-6 space-y-4">
-        <h1 className="text-2xl text-gray-800 font-bold">Admin Login</h1>
-        {error && <div className="text-red-600 text-sm">{error}</div>}
-        <div>
-          <label className="block text-sm text-gray-800 mb-1">Email</label>
-          <input value={email} onChange={e => setEmail(e.target.value)} className="w-full text-gray-600 border rounded-lg px-3 py-2" type="email" />
+    <main className="flex min-h-screen items-center justify-center p-4" style={{ backgroundColor: 'var(--bg)' }}>
+      <div
+        className="w-full max-w-md space-y-6 rounded-2xl border bg-white p-7 sm:p-8"
+        style={{ borderColor: 'var(--border)', boxShadow: '0 8px 24px -8px rgba(13,47,69,0.1)' }}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <img src="/img/JOS.png" alt="Jalan Overseas" className="h-8 w-auto object-contain" />
+          <img src="/img/jojo_holiday.png" alt="Jojo mascot" className="h-12 w-auto object-contain" />
         </div>
         <div>
-          <label className="block text-sm text-gray-800 mb-1">Password</label>
-          <input value={password} onChange={e => setPassword(e.target.value)} className="w-full text-gray-600   border rounded-lg px-3 py-2" type="password" />
+          <h1 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--ink)' }}>
+            Admin Login
+          </h1>
+          <p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
+            Sign in to manage banners, destinations, visas, itineraries, and promo posters.
+          </p>
         </div>
-        <button type="submit" disabled={loading} className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-lg py-2">
-          {loading ? "Signing in..." : "Sign In"}
-        </button>
-      </form>
-    </div>
-  );
-};
 
-export default LoginPage; 
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="email" className="mb-1.5 block text-sm font-semibold">
+              Email
+            </label>
+            <input
+              id="email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@jalanoverseas.com"
+              className="w-full rounded-lg border px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1478b0]"
+              style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
+            />
+          </div>
+          <div>
+            <label htmlFor="password" className="mb-1.5 block text-sm font-semibold">
+              Password
+            </label>
+            <input
+              id="password"
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-lg border px-3.5 py-2.5 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#1478b0]"
+              style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg)' }}
+            />
+          </div>
+
+          {error && (
+            <p
+              className="rounded-lg px-3 py-2 text-xs font-medium"
+              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+            >
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold disabled:opacity-60"
+          >
+            {submitting ? 'Signing in...' : 'Sign In to Dashboard'}
+          </button>
+        </form>
+      </div>
+    </main>
+  );
+}
